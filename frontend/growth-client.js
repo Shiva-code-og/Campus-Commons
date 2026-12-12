@@ -16,7 +16,7 @@ export async function growth({app,params,show,api,safe,part,submit,openDialog,mo
   const button=label=>`<div><button class="primary">${label}</button></div>`
   const data=form=>Object.fromEntries(form)
   const url=(href,label)=>`<a class="button" href="${safe(href)}">${safe(label)}</a>`
-  const toolbar=(title,intro,content)=>show(`<header class="hero"><h1>${safe(title)}</h1><p>${safe(intro)}</p></header><nav class="actions" aria-label="Growth sections">${nav}</nav><div class="stack opportunity-content">${content}</div>`)
+  const toolbar=(title,intro,content)=>show(`<header class="hero"><h1>${safe(title)}</h1><p>${safe(intro)}</p></header><nav class="subnav" aria-label="Growth sections">${nav}</nav><div class="stack opportunity-content">${content}</div>`)
   function dialog(title,fields,label,callback) {
     openDialog(title,`<form class="stack">${fields}${button(label)}${error}</form>`)
     submit(modal.querySelector('form'),form=>callback(data(form)))
@@ -30,7 +30,8 @@ export async function growth({app,params,show,api,safe,part,submit,openDialog,mo
   }
   const searchForm=(label)=>`<form class="panel"><input type="hidden" name="page" value="growth"><input type="hidden" name="view" value="${safe(view)}">
     ${text('q',label,160,params.get('q') || '',false)}<div class="actions">${button('Search')}${url(route(view),'Clear')}</div></form>`
-  const fmt=date=>safe(String(date || '').slice(0,10))
+  const fmt=date=>{ const text = String(date || '').slice(0, 10); const day = new Date(text + 'T00:00:00')
+    return safe(Number.isNaN(day.valueOf()) ? text : day.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })) }
   const outcome=result=>`<p class="preserve">${safe(result.summary)}</p><ol>${result.steps.map(step=>`<li>${safe(step)}</li>`).join('')}</ol>`
 
   if(view==='pulse') {
@@ -38,11 +39,11 @@ export async function growth({app,params,show,api,safe,part,submit,openDialog,mo
     const scale=Math.max(1,...trends.flatMap(week=>[week.projects,week.teams]))
     const labels={projects:'Project posts',teams:'Teams formed',achievements:'Achievements shared',ideas:'Ideas shared',mentorship:'Mentorship connections'}
     const badges={builder:'First Builder',innovator:'Innovator',mentor:'Community Mentor',contributor:'Community Contributor',consistent:'Consistent Builder',hackathon:'Joined a hackathon team',collaborator:'Completed a team task board'}
-    toolbar('Campus Pulse','Explore campus activity from the last seven days.',`<div class="form-grid">${Object.entries(stats).map(([key,count])=>
-      `<article class="panel"><h2>${safe(labels[key])}</h2><strong>${count}</strong></article>`).join('')}</div>
+    toolbar('Campus Pulse','Explore campus activity from the last seven days.',`<div class="stat-grid">${Object.entries(stats).map(([key,count])=>
+      `<article class="panel stat"><span class="stat-value">${count}</span><span class="stat-label">${safe(labels[key])}</span></article>`).join('')}</div>
       <section class="panel stack"><h2>Projects and teams over six weeks</h2>${trends.map(week=>`<div class="form-grid">
-        <label>Week of ${fmt(week.starts)} · ${week.projects} project posts<meter min="0" max="${scale}" value="${week.projects}"></meter></label>
-        <label>Week of ${fmt(week.starts)} · ${week.teams} teams formed<meter min="0" max="${scale}" value="${week.teams}"></meter></label></div>`).join('')}</section>
+        <label>Week of ${fmt(week.starts)} · ${week.projects} project ${week.projects===1?'post':'posts'}<meter min="0" max="${scale}" value="${week.projects}"></meter></label>
+        <label>Week of ${fmt(week.starts)} · ${week.teams} ${week.teams===1?'team':'teams'} formed<meter min="0" max="${scale}" value="${week.teams}"></meter></label></div>`).join('')}</section>
       <section class="panel"><h2>Trending tags</h2>${activity.length?`<ul>${activity.map(item=>`<li>${safe(item.name)} · ${item.count} entries</li>`).join('')}</ul>`:empty('Campus tags appear as students share entries.')}</section>
       <section class="panel"><h2>Your recognitions</h2><div class="chips">${Object.keys(badges).filter(key=>recognition[key]).map(key=>`<span class="badge">${badges[key]}</span>`).join('') || empty('Share a project or contribute a resource to get started.')}</div></section>
       ${ai?'<section class="panel stack"><h2>Weekly summary</h2><div><button id="summarize-pulse">Summarize campus activity with Gemini</button></div><p id="pulse-summary" aria-live="polite"></p></section>':''}`)

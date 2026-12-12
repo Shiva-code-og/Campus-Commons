@@ -14,12 +14,14 @@ export async function opportunities({app,params,show,api,safe,part,submit,openDi
     ${options.map(option => `<option value="${safe(option)}" ${current===option?'selected':''}>${safe(option)}</option>`).join('')}</select></label>`
   const heading = (title,intro) => `<section class="hero"><h1>${safe(title)}</h1><p>${safe(intro)}</p></section>`
   const empty = message => `<p class="notice muted">${safe(message)}</p>`
-  const navigation = admin => `<nav aria-label="Opportunities" class="actions">
-    ${link(base,'Browse')}${link(route('mine'),'My applications')}${link(route('alerts'),'Alerts')}${link(route('preferences'),'Preferences')}${admin?link(route('review'),'Review submissions'):''}</nav>`
+  const navigation = admin => `<nav aria-label="Opportunities" class="subnav">
+    ${[['browse','Browse'],['mine','My applications'],['alerts','Alerts'],['preferences','Preferences'],...(admin?[['review','Review submissions']]:[])]
+      .map(([view,label])=>`<a class="button" href="${safe(view==='browse'?base:route(view))}" ${current===view||(view==='browse'&&current==='listing')?'aria-current="page"':''}>${safe(label)}</a>`).join('')}</nav>`
   const display = (title,intro,content,admin=false) => show(`<div class="opportunity-page">${heading(title,intro)}${navigation(admin)}
     <div class="stack opportunity-content">${content}</div></div>`)
   const payload = data => Object.fromEntries(data)
-  const drawDate = date => safe(String(date || '').slice(0,10))
+  const drawDate = date => { const text = String(date || '').slice(0, 10); const day = new Date(text + 'T00:00:00')
+    return safe(Number.isNaN(day.valueOf()) ? text : day.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: day.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })) }
   const reload = () => location.reload()
 
   function dialog(title,fields,label,callback) {
@@ -159,14 +161,15 @@ export async function opportunities({app,params,show,api,safe,part,submit,openDi
       <p class="muted">Browse live listings on Unstop, or submit an individual listing link for review here.</p></div>
       <div class="actions"><a class="button" href="https://unstop.com/internships" target="_blank" rel="noopener noreferrer">Browse Unstop ↗</a>
       <button type="button" id="share-unstop">Submit an Unstop link</button></div></aside>
-    <form class="panel opportunity-filters" action="/"><input type="hidden" name="page" value="opportunities"><div class="form-grid">
-      <label>Search listings<input name="q" maxlength="120" value="${safe(filters.q)}" placeholder="Role, skill, or organization"></label>
-      ${select('category','Category',categories,filters.category)}${select('mode','Work mode',modes,filters.mode)}
+    <form class="panel opportunity-filters filter-panel" action="/"><input type="hidden" name="page" value="opportunities"><div class="filter-bar">
+      <label class="span-2">Search listings<input name="q" maxlength="120" value="${safe(filters.q)}" placeholder="Role, skill, or organization"></label>
+      ${select('category','Category',categories,filters.category)}${select('sort','Sort',['newest','match'],filters.sort || 'newest',null)}</div>
+      <details class="more-filters" ${['mode','year','minimum','experience'].some(key => filters[key]) ? 'open' : ''}><summary>More filters</summary><div class="filter-bar">
+      ${select('mode','Work mode',modes,filters.mode)}
       ${select('year','Eligible academic year',['1','2','3','4','5','6','7','8'],filters.year)}
       <label>Minimum stipend<input name="minimum" type="number" min="0" max="100000000" value="${safe(filters.minimum)}"></label>
       <label>Stipend currency<input name="currency" maxlength="3" pattern="[A-Za-z]{3}" value="${safe(filters.currency || 'INR')}"></label>
-      ${select('experience','Prior experience',['no'],filters.experience,'Any')}
-      ${select('sort','Sort',['newest','match'],filters.sort || 'newest',null)}</div>
+      ${select('experience','Prior experience',['no'],filters.experience,'Any')}</div></details>
       <div class="actions">${control('Search')}${link(base,'Clear filters')}</div></form>
     <div class="actions"><button class="primary" id="new-opportunity">Submit an opportunity</button>
       ${ai?'<button id="natural-search">Search in plain language</button>':''}</div>

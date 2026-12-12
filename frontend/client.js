@@ -85,6 +85,17 @@ async function api(path, method = 'GET', data, requestHeaders) {
   if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status })
   return result
 }
+// "5m ago", "3h ago", "2d ago", then a short date. Timestamps are stored in UTC.
+function timeAgo(value) {
+  const date = new Date(String(value).replace(' ', 'T') + (String(value).endsWith('Z') ? '' : 'Z'))
+  if (Number.isNaN(date.valueOf())) return String(value).slice(0, 10)
+  const minutes = Math.round((Date.now() - date) / 60000)
+  if (minutes < 1) return 'Just now'
+  if (minutes < 60) return minutes + 'm ago'
+  if (minutes < 60 * 24) return Math.round(minutes / 60) + 'h ago'
+  if (minutes < 60 * 24 * 7) return Math.round(minutes / 1440) + 'd ago'
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
+}
 function notify(message) {
   clearTimeout(noticeTimer)
   status.textContent = message
@@ -371,7 +382,7 @@ async function feed() {
       </nav>
       ${posts.length ? posts.map(post => `<article class="post"><div class="post-head">${avatar(post)}<div>
         <a href="/?page=profile&id=${part(post.author)}"><strong>${safe(post.name)}</strong></a>
-        <p class="meta">${safe(post.college)} · <time datetime="${safe(post.created.replace(' ', 'T'))}Z">${safe(post.created.slice(0, 10))}</time></p></div><span class="badge">${safe(post.category)}</span></div>
+        <p class="meta">${safe(post.college)} · <time datetime="${safe(post.created.replace(' ', 'T'))}Z" title="${safe(new Date(post.created.replace(' ', 'T') + 'Z').toLocaleString())}">${safe(timeAgo(post.created))}</time></p></div><span class="badge">${safe(post.category)}</span></div>
         ${post.campus_name ? `<p><span class="badge">${safe(post.campus_name)} · Campus only</span></p>` : ''}
         <p class="post-body">${safe(post.body)}</p>
         ${post.edited_at ? '<p class="meta post-edited">Edited</p>' : ''}
@@ -412,8 +423,10 @@ async function people() {
   const filters = [['q','Search'],['skill','Technical skill'],['branch','Branch'],['year','Academic year'],
     ['interest','Shared interest'],['experience','Project experience'],['availability','Availability']]
   show(`<section class="hero"><h1>Discover students</h1><p>Find people to learn with, build with, or invite to your next project.</p></section>
-    <form class="panel"><input type="hidden" name="page" value="people"><div class="form-grid">
-      ${filters.map(([key, label]) => stepFilter(key, label)).join('')}</div>
+    <form class="panel filter-panel"><input type="hidden" name="page" value="people"><div class="filter-bar">
+      ${filters.filter(([key]) => ['q','skill','year','availability'].includes(key)).map(([key, label]) => stepFilter(key, label)).join('')}</div>
+      <details class="more-filters" ${['branch','interest','experience'].some(key => params.get(key)) ? 'open' : ''}><summary>More filters</summary><div class="filter-bar">
+      ${filters.filter(([key]) => ['branch','interest','experience'].includes(key)).map(([key, label]) => stepFilter(key, label)).join('')}</div></details>
       <div class="actions"><button class="primary">Search students</button><a class="button" href="/?page=people">Clear filters</a></div></form>
     <section aria-label="Search results" class="panel people-grid">${list.length ? `<div class="directory-head" aria-hidden="true"><span>Student</span><span>Skills</span><span>Availability</span><span></span></div>${list.map(studentRow).join('')}` : empty('No students match these filters.')}</section>
     ${pager(more, 24)}`)

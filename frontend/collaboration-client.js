@@ -27,6 +27,14 @@ export async function collaboration(context) {
   const link = (href, label) => `<a class="button" href="${safe(href)}">${safe(label)}</a>`
   const reload = () => location.reload()
   const empty = message => `<p class="muted">${safe(message)}</p>`
+  const eventDate = value => {
+    const date = new Date(String(value) + 'T00:00:00')
+    if (Number.isNaN(date.valueOf())) return safe(value)
+    const days = Math.round((date - new Date().setHours(0, 0, 0, 0)) / 864e5)
+    const when = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days > 1 ? `In ${days} days` : 'Ended'
+    return `<time datetime="${safe(value)}">${safe(date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))}</time>
+      <span class="badge${days < 0 ? ' badge-muted' : ''}">${when}</span>`
+  }
   const workspaceChat = (workspace, channel = '') => url('messages', workspace) + '&kind=team' + (channel ? '&channel=' + part(channel) : '')
   const initials = name => name.trim().split(/\s+/u).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
   const iconPaths = {
@@ -324,7 +332,7 @@ export async function collaboration(context) {
       ${event ? link(url('hackathons'), 'All hackathons') : ''}</div>
       ${event ? teamList(teams) :
         events.hackathons.length ? events.hackathons.map(event => `<article class="panel">
-          <div class="heading"><div><h2>${safe(event.title)}</h2><p class="muted"><time>${safe(event.event_date)}</time></p></div>
+          <div class="heading"><div><h2>${safe(event.title)}</h2><p class="event-meta">${eventDate(event.event_date)}</p></div>
             ${link(url('hackathons', event.id), 'View hackathon')}</div><p class="preserve">${safe(event.description)}</p></article>`).join('') :
           empty('There are no hackathons here yet.')}</div>`)
     app.querySelector('#new-team')?.addEventListener('click', () => listing())
