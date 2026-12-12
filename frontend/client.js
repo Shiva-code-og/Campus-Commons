@@ -644,23 +644,45 @@ try {
   session = await api('session')
   if (!session.signedIn) {
     document.body.classList.add('public-theme')
-    nav.innerHTML = `<a href="${signIn}" target="_top">Sign in</a>`
     app.classList.add('welcome')
-    show(`<section class="landing">
-      <div class="landing-copy"><p class="eyebrow">Open to students from any college</p>
-      <h1>Find your next <em>collaborator.</em></h1>
-      <p class="landing-intro">Meet students by skill and interest. Share projects, find teammates, and keep in touch as you build.</p>
-      ${session.signupOpen === false ? `<a class="button primary" href="${signIn}">Sign in</a><p class="muted landing-signup-note">New accounts are paused during the pilot.</p>` :
-        '<a class="button primary" href="/account/sign-up">Create a student account</a>'}</div>
-      <aside class="landing-art" aria-label="Ways to meet collaborators">
-        <div class="welcome-illustration" aria-hidden="true"><span class="art-orbit art-orbit-a"><i></i></span><span class="art-orbit art-orbit-b"><i></i></span><span class="art-core">✳</span></div>
-        <div class="welcome-tools">
-          <div><strong>Discover students</strong><p>Browse profiles by technical skills, interests, and availability.</p></div>
-          <div><strong>Find a team</strong><p>Browse “Looking for team” posts in the community feed.</p></div>
-          <div><strong>Invite someone to connect</strong><p>Send a request from their student profile.</p></div>
-        </div>
-      </aside>
-    </section>`)
+    const joinHref = session.signupOpen === false ? signIn : '/account/sign-up'
+    const joinLabel = session.signupOpen === false ? 'Sign in' : 'Create a student account'
+    nav.innerHTML = `<div class="lp-links"><a href="#features">Features</a><a href="#how">How it works</a></div>
+      <a href="${signIn}" target="_top">Sign in</a>${session.signupOpen === false ? '' : '<a class="button primary lp-nav-cta" href="/account/sign-up">Get started</a>'}`
+    show(`<section class="lp-hero"><div class="lp-inner lp-hero-grid">
+      <div class="lp-copy">
+        <p class="lp-eyebrow"><span></span>Open to students from any college</p>
+        <h1>Find your next <em>collaborator.</em></h1>
+        <p class="lp-intro">Meet students by skill and interest, form teams for hackathons and projects, and build together in private workspaces with chat, tasks and files.</p>
+        <div class="lp-ctas"><a class="button primary" href="${joinHref}">${joinLabel}</a><a class="button" href="#how">See how it works</a></div>
+        ${session.signupOpen === false ? '<p class="muted landing-signup-note">New accounts are paused during the pilot.</p>' : ''}
+        <ul class="lp-trust"><li>Free for students</li><li>Campus-verified profiles</li><li>Private team workspaces</li></ul>
+      </div>
+      <div class="lp-stage" aria-hidden="true">
+        <div class="lp-card lp-post"><div class="lp-person"><span class="lp-avatar">AR</span><div><strong>Aisha R.</strong><small>CSE · 3rd year</small></div></div>
+          <span class="lp-badge">Looking for team</span><p>Building an AI study planner for the Smart India Hackathon. Need a React dev and a designer.</p>
+          <div class="lp-chips"><span>React</span><span>Figma</span><span>Python</span></div></div>
+        <div class="lp-card lp-match"><small class="lp-kicker">Suggested teammate</small><div class="lp-person"><span class="lp-avatar lp-avatar-solid">DK</span><div><strong>Dev K.</strong><small>React · Node.js</small></div></div>
+          <div class="lp-meter"><i></i></div><small>Strong skill match for your project</small></div>
+        <div class="lp-card lp-chat"><small>Team chat</small><p>Kickoff call at 6? I’ll share the repo 🚀</p></div>
+      </div>
+    </div></section>
+    <section class="lp-section lp-features" id="features"><div class="lp-inner">
+      <header class="lp-heading lp-center"><p class="lp-kicker">Everything your team needs</p><h2>From first hello to final demo</h2>
+        <p>One place to meet collaborators, form a team and ship the project.</p></header>
+      <div class="lp-grid"><article class="lp-feature"><span class="lp-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><h3>Discover by skill</h3><p>Search students across colleges by technologies, interests, experience and availability.</p></article><article class="lp-feature"><span class="lp-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/></svg></span><h3>Smart matching</h3><p>Describe your project and get teammates ranked by how well their skills fill your gaps.</p></article><article class="lp-feature"><span class="lp-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg></span><h3>Private workspaces</h3><p>Every team gets chat channels, tasks, files and meetings in one private space.</p></article><article class="lp-feature"><span class="lp-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V4M4 4h12l-2 4 2 4H4"/></svg></span><h3>Hackathons</h3><p>Create events, recruit for open roles and manage team capacity and invitations.</p></article><article class="lp-feature"><span class="lp-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg></span><h3>Opportunities</h3><p>Internships and programs matched to your profile, with deadline reminders.</p></article><article class="lp-feature"><span class="lp-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span><h3>Direct messages</h3><p>Connect with students and keep conversations going in real time.</p></article></div>
+    </div></section>
+    <section class="lp-section" id="how"><div class="lp-inner">
+      <header class="lp-heading"><p class="lp-kicker">How it works</p><h2>Three steps to your team</h2></header>
+      <ol class="lp-steps"><li><span class="lp-step-num">01</span><h3>Build your profile</h3><p>Add your skills, interests and what you want to work on.</p></li><li><span class="lp-step-num">02</span><h3>Find your people</h3><p>Discover students, browse team posts or let matching suggest teammates.</p></li><li><span class="lp-step-num">03</span><h3>Ship together</h3><p>Move into a private workspace with chat, tasks, files and meetings.</p></li></ol>
+    </div></section>
+    <section class="lp-section lp-cta-wrap"><div class="lp-inner"><div class="lp-cta">
+      <h2>Your next project starts with the right people.</h2>
+      <p>Join Campus Commons free with your student email.</p>
+      <a class="button" href="${joinHref}">${joinLabel}</a>
+    </div></div></section>
+    <footer class="lp-footer"><div class="lp-inner"><span>© 2026 Campus Commons · Built by students, for students</span>
+      <nav aria-label="Account"><a href="${signIn}">Sign in</a><a href="/account/sign-up">Create account</a><a href="/account/recover">Recover account</a></nav></div></footer>`)
   } else {
     realtime = session.profile && session.realtime
       ? import('/vendor/socket.io.js').then(({ io }) => io(session.socketOrigin || undefined, {
