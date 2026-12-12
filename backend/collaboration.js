@@ -350,6 +350,19 @@ export async function collaborationApi({ request, path, user, query, rows, json,
         teams: teams.map(team => ({ ...team, unread: (unread.get('team:' + team.id) || 0) + (channelUnread.get(team.id) || 0) })),
       })
     }
+    if (id === 'gifs' && get) {
+      if (!env.GIPHY_API_KEY) reject(503, 'GIF search is not set up yet.')
+      const q = (new URL(request.url).searchParams.get('q') || '').trim().slice(0, 50)
+      const giphy = new URL(q ? 'https://api.giphy.com/v1/gifs/search' : 'https://api.giphy.com/v1/gifs/trending')
+      giphy.search = new URLSearchParams({ api_key: env.GIPHY_API_KEY, limit: '18', rating: 'pg-13', ...(q ? { q } : {}) })
+      const response = await fetch(giphy, { signal: AbortSignal.timeout(6000), redirect: 'error' }).catch(() => null)
+      if (!response?.ok) reject(502, 'GIF search is unavailable right now.')
+      const { data } = await response.json()
+      return json({ gifs: (Array.isArray(data) ? data : []).map(gif => ({
+        id: gif.id, title: String(gif.title || '').slice(0, 80),
+        url: gif.images?.fixed_height?.url, preview: gif.images?.fixed_height_small?.url || gif.images?.fixed_height?.url,
+      })).filter(gif => gifUrl(gif.url) && gifUrl(gif.preview)) })
+    }
     const params = new URL(request.url).searchParams
     const kind = params.get('kind')
     const channel = params.get('channel') || ''
@@ -395,30 +408,52 @@ export async function collaborationApi({ request, path, user, query, rows, json,
     if (get && !action) {
       const before = Number(new URL(request.url).searchParams.get('before') || 0)
       if (!Number.isSafeInteger(before) || before < 0) reject(400, 'Invalid message history cursor.')
-      const visible = await rows(`SELECT m.id,m.thread,m.sender,m.body,m.sent,p.name FROM messages m JOIN profiles p ON p.id=m.sender
+      const visible = await rows(`SELECT m.id,m.thread,m.sender,m.sent,p.name,
+          CASE WHEN m.deleted_at IS NULL THEN m.body ELSE '' END AS body,
+          m.deleted_at IS NOT NULL AS deleted, m.edited_at IS NOT NULL AND m.deleted_at IS NULL AS edited,
+          CASE WHEN m.deleted_at IS NULL THEN m.attachment END AS attachment,
+          CASE WHEN m.deleted_at IS NULL THEN m.attachment_kind END AS attachment_kind,
+          m.reply_to, reply.name AS reply_name, reply.body AS reply_body,
+          COALESCE((SELECT json_agg(json_build_object('emoji',x.emoji,'student',x.student)) FROM message_reactions x WHERE x.message=m.id), '[]'::json) AS reactions
+        FROM messages m JOIN profiles p ON p.id=m.sender
+        LEFT JOIN LATERAL (SELECT rp.name, CASE WHEN rm.deleted_at IS NOT NULL THEN 'Deleted message'
+            WHEN rm.body = '' THEN CASE rm.attachment_kind WHEN 'gif' THEN 'GIF' ELSE 'Photo' END ELSE left(rm.body, 140) END AS body
+          FROM messages rm JOIN profiles rp ON rp.id=rm.sender WHERE rm.id=m.reply_to AND rm.thread=m.thread) reply ON true
         WHERE m.thread=? AND (?=0 OR m.id<?) ORDER BY m.id DESC LIMIT 101`, thread, before, before)
-      if (!before && visible.length) await run(`INSERT INTO message_reads VALUES (?,?,?) ON CONFLICT(thread,student)
-        DO UPDATE SET last_seen=GREATEST(message_reads.last_seen,excluded.last_seen)`, thread, user, visible[0].id)
+      const peerSeen = kind === 'direct' ? (await first('SELECT last_seen FROM message_reads WHERE thread=? AND student=?', thread, id))?.last_seen ?? 0 : null
+      if (!before && visible.length) {
+        const advanced = await run(`INSERT INTO message_reads VALUES (?,?,?) ON CONFLICT(thread,student)
+          DO UPDATE SET last_seen=excluded.last_seen WHERE message_reads.last_seen < excluded.last_seen`, thread, user, visible[0].id)
+        // Live read receipts: tell the other person only when this read actually moved forward.
+        if (kind === 'direct' && advanced.meta.changes && visible[0].sender !== user) env.emitUpdate?.([id], 'messages')
+      }
       return json({
-        messages: visible.slice(0, 100).reverse().map(message => ({ ...message, own: message.sender === user })),
+        messages: visible.slice(0, 100).reverse().map(({ reactions, ...message }) => ({
+          ...message, own: message.sender === user,
+          seen: message.sender === user && peerSeen !== null ? message.id <= peerSeen : undefined,
+          reactions: summarizeReactions(reactions, user),
+        })),
         more: visible.length > 100, blocked: Boolean(block), blockedByYou: block?.owner === user, readOnly,
         online: kind === 'direct' && !block && env.studentOnline ? await env.studentOnline(id) : undefined,
       })
     }
     if (method === 'POST' && !action) {
       if (block || readOnly) reject(403, 'Posting is restricted in this conversation.')
-      const message = read('body', 2000, true)
+      const attachment = await messageAttachment(input?.attachment, user, first, reject)
+      const message = read('body', 2000, !attachment)
+      const replyTo = input?.replyTo == null ? null : Number(input.replyTo)
+      if (replyTo !== null && (!Number.isSafeInteger(replyTo) || !await first('SELECT id FROM messages WHERE id=? AND thread=?', replyTo, thread))) reject(400, 'The message you replied to is unavailable.')
       const clientId = read('clientId', 36) || null
       if (clientId && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(clientId)) reject(400, 'Invalid message identifier.')
       const inserted = await first(`WITH sent AS (
-        INSERT INTO messages(thread,sender,body,client_id)
-        SELECT ?,?,?,? WHERE ?='' OR EXISTS(
+        INSERT INTO messages(thread,sender,body,client_id,reply_to,attachment,attachment_kind)
+        SELECT ?,?,?,?,?::integer,?,? WHERE ?='' OR EXISTS(
           SELECT 1 FROM workspace_channel_readers WHERE channel=? AND student=? AND (kind<>'announcement' OR lead)
         )
         ON CONFLICT(thread,sender,client_id) WHERE client_id IS NOT NULL DO NOTHING RETURNING id
       ), queued AS (
         INSERT INTO message_outbox(message) SELECT id FROM sent WHERE ?::boolean
-      ) SELECT id FROM sent`, thread, user, message, clientId, channel, channel, user, Boolean(env.messageOutbox))
+      ) SELECT id FROM sent`, thread, user, message, clientId, replyTo, attachment?.path ?? null, attachment?.kind ?? null, channel, channel, user, Boolean(env.messageOutbox))
       if (!inserted) {
         if (channel && !await first('SELECT channel FROM workspace_channel_readers WHERE channel=? AND student=?', channel,user)) reject(404, 'Channel unavailable.')
         const prior = await first('SELECT body FROM messages WHERE thread=? AND sender=? AND client_id=?', thread, user, clientId)
@@ -426,6 +461,36 @@ export async function collaborationApi({ request, path, user, query, rows, json,
         return ok()
       }
       if (env.emitUpdate && !env.messageOutbox) {
+        const audience = await recipients()
+        if (audience.length) env.emitUpdate(audience, 'messages')
+      }
+      return ok()
+    }
+    if (method === 'POST' && ['edit', 'delete', 'react'].includes(action)) {
+      const messageId = Number(input?.message)
+      if (!Number.isSafeInteger(messageId)) reject(400, 'Choose a message.')
+      let result
+      if (action === 'edit') {
+        if (block || readOnly) reject(403, 'Posting is restricted in this conversation.')
+        result = await run(`UPDATE messages SET body=?, edited_at=now() WHERE id=? AND thread=? AND sender=? AND deleted_at IS NULL
+          AND sent > to_char((now() - interval '15 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')`,
+          read('body', 2000, true), messageId, thread, user)
+        if (!result.meta.changes) reject(409, 'Messages can only be edited by their sender within 15 minutes.')
+      } else if (action === 'delete') {
+        result = await run(`UPDATE messages SET deleted_at=now(), body='', attachment=NULL, attachment_kind=NULL
+          WHERE id=? AND thread=? AND sender=? AND deleted_at IS NULL`, messageId, thread, user)
+        if (!result.meta.changes) reject(404, 'Message unavailable.')
+        await run('DELETE FROM message_reactions WHERE message=?', messageId)
+      } else {
+        if (block) reject(403, 'This conversation is blocked.')
+        const emoji = input?.emoji ?? null
+        if (emoji !== null && !reactionEmoji.includes(emoji)) reject(400, 'Choose a supported reaction.')
+        if (!await first('SELECT id FROM messages WHERE id=? AND thread=? AND deleted_at IS NULL', messageId, thread)) reject(404, 'Message unavailable.')
+        if (emoji === null) await run('DELETE FROM message_reactions WHERE message=? AND student=?', messageId, user)
+        else await run(`INSERT INTO message_reactions(message,student,emoji) VALUES (?,?,?)
+          ON CONFLICT(message,student) DO UPDATE SET emoji=excluded.emoji`, messageId, user, emoji)
+      }
+      if (env.emitUpdate) {
         const audience = await recipients()
         if (audience.length) env.emitUpdate(audience, 'messages')
       }
@@ -439,6 +504,36 @@ export async function collaborationApi({ request, path, user, query, rows, json,
     }
   }
   reject(404, 'This page is unavailable.')
+}
+
+export const reactionEmoji = ['👍', '❤️', '😂', '😮', '😢', '🙏']
+const gifUrl = url => {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' && /^media\d?\.giphy\.com$/.test(parsed.hostname) && !parsed.username && !parsed.port
+  } catch { return false }
+}
+async function messageAttachment(value, user, first, reject) {
+  if (value == null) return null
+  if (value?.kind === 'image') {
+    const match = /^\/api\/images\/([a-f0-9-]{36})$/.exec(String(value.path || ''))
+    if (!match || !await first("SELECT id FROM images WHERE id=? AND owner=? AND purpose='message'", match[1], user)) {
+      reject(400, 'Upload the photo from your account.')
+    }
+    return { kind: 'image', path: value.path }
+  }
+  if (value?.kind === 'gif' && typeof value.path === 'string' && value.path.length <= 300 && gifUrl(value.path)) return { kind: 'gif', path: value.path }
+  reject(400, 'Choose a photo or GIF.')
+}
+function summarizeReactions(list, user) {
+  const counts = new Map()
+  for (const { emoji, student } of (typeof list === 'string' ? JSON.parse(list) : list) || []) {
+    const entry = counts.get(emoji) || { emoji, count: 0, mine: false }
+    entry.count++
+    if (student === user) entry.mine = true
+    counts.set(emoji, entry)
+  }
+  return [...counts.values()]
 }
 
 function directThread(user, other) {

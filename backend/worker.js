@@ -131,13 +131,18 @@ export async function api(request, db, env = {}, context) {
         if (recent.total >= dailyImageLimit) throw new RequestError(429, `You can upload ${dailyImageLimit} images a day. Try again tomorrow.`)
         if (await databaseNearlyFull(query)) throw new RequestError(507, 'Image uploads are paused while storage is cleaned up. Try again later.')
         const image = crypto.randomUUID()
-        const purpose = ['opportunity','campus_post'].includes(input?.purpose) ? input.purpose : 'community'
+        const purpose = ['opportunity','campus_post','message'].includes(input?.purpose) ? input.purpose : 'community'
         await query('INSERT INTO images (id,owner,type,content,purpose) VALUES (?, ?, ?, ?, ?)', image, user, formats[prefix], content,purpose).run()
         return json({ path: `/api/images/${image}` }, 201)
       }
       if (method === 'GET' && id) {
         const image = await query('SELECT type,content,owner,purpose FROM images WHERE id=?', id).first()
         if (image?.purpose==='opportunity' && image.owner!==user && !opportunityAdmin(user,env)) throw new RequestError(404,'Image unavailable.')
+        if (image?.purpose === 'message' && image.owner !== user) {
+          const shared = await query(`SELECT 1 FROM messages WHERE attachment=? AND deleted_at IS NULL AND can_read_thread(thread,?) LIMIT 1`,
+            `/api/images/${id}`, user).first()
+          if (!shared) throw new RequestError(404, 'Image unavailable.')
+        }
         if (image?.purpose==='campus_post') {
           const file = `/api/images/${id}`
           const visible = await query(`SELECT 1 FROM posts p WHERE p.attachment=? AND p.institution IS NOT NULL AND p.deleted_at IS NULL

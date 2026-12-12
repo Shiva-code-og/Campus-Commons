@@ -110,7 +110,7 @@ async function handle(req) {
       'Content-Type': type === 'font/woff2' ? type : type + '; charset=utf-8',
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'" +
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: https://*.giphy.com; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'" +
         (hosted ? ' ' + origin.replace(/^https:/, 'wss:') : ' ' + origin.replace(/^http:/, 'ws:')),
     } })
   }
@@ -180,6 +180,7 @@ async function handle(req) {
     ...personalAi?.environment(), AI_SETTINGS: personalAi, AI_DRAFTS: personalDrafts, MATCHING_SERVICE_URL, MATCHING_SERVICE_TOKEN,
     OPPORTUNITY_ADMIN_IDS: process.env.OPPORTUNITY_ADMIN_IDS,
     COMMUNITY_ADMIN_IDS: process.env.COMMUNITY_ADMIN_IDS,
+    GIPHY_API_KEY: process.env.GIPHY_API_KEY,
     PLATFORM_ADMIN_IDS: process.env.PLATFORM_ADMIN_IDS,
     signupOpen,
     WORKSPACE_STORAGE: storage,

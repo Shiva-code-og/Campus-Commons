@@ -516,11 +516,16 @@ export async function collaboration(context) {
     <div class="community-chat-scroll" tabindex="0" aria-label="Chat history">
       <button type="button" id="more-messages" hidden>Load earlier messages</button>
       <div id="message-history" class="community-history" role="log" aria-label="Messages" aria-busy="true">
-        <p role="status" class="community-chat-loading"><span class="loading-spinner" aria-hidden="true"></span> Loading messages?</p>
+        <p role="status" class="community-chat-loading"><span class="loading-spinner" aria-hidden="true"></span> Loading messages…</p>
       </div>
     </div>
     <form class="community-composer" id="message-form" ${selectedChannel?.kind === 'announcement' && !channels.owner ? 'hidden' : ''}>
-      <textarea name="body" rows="1" maxlength="2000" required aria-label="Message ${safe(threadName)}" placeholder="Message ${safe(threadName)}"></textarea>
+      <div class="chat-reply-bar" id="reply-bar" hidden><div><strong id="reply-name"></strong><span id="reply-text"></span></div>
+        <button type="button" id="reply-cancel" aria-label="Cancel reply">✕</button></div>
+      <button type="button" class="chat-tool" id="attach-photo" aria-label="Send a photo" title="Send a photo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg></button>
+      <button type="button" class="chat-tool" id="attach-gif" aria-label="Send a GIF" title="Send a GIF"><span>GIF</span></button>
+      <input type="file" id="photo-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+      <textarea name="body" rows="1" maxlength="2000" aria-label="Message ${safe(threadName)}" placeholder="Message ${safe(threadName)}"></textarea>
       <button class="primary">${icon('send')} Send</button>
       ${error}
     </form>
@@ -543,17 +548,38 @@ export async function collaboration(context) {
   const messages = new Map()
   let cursor
   let loadedHistory = false
+  const reactionChoices = ['👍', '❤️', '😂', '😮', '😢', '🙏']
+  const editWindow = 15 * 60 * 1000
+  const sentAt = message => new Date(message.sent.replace(' ', 'T') + 'Z')
+  const version = message => JSON.stringify([message.body, message.edited, message.deleted, message.reactions, message.seen, message.attachment])
   const messageHTML = message => {
     const text = message.body.trim()
     const sharedLink = /^https:\/\/\S+$/i.test(text) ? URL.parse(text) : null
-    const body = sharedLink && !sharedLink.username && !sharedLink.password
-      ? `<a href="${safe(sharedLink.href)}" target="_blank" rel="noopener noreferrer">${safe(text)}</a>` : safe(message.body)
-    const date = new Date(message.sent.replace(' ', 'T') + 'Z')
+    const body = message.deleted ? '<em class="chat-deleted">This message was deleted</em>'
+      : sharedLink && !sharedLink.username && !sharedLink.password
+        ? `<a href="${safe(sharedLink.href)}" target="_blank" rel="noopener noreferrer">${safe(text)}</a>` : safe(message.body)
+    const date = sentAt(message)
     const timestamp = Number.isNaN(date.valueOf()) ? '' :
       `<time datetime="${date.toISOString()}" title="${safe(date.toLocaleString())}">${safe(date.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}))}</time>`
+    const media = message.attachment ? `<a class="chat-media" href="${safe(message.attachment)}" target="_blank" rel="noopener noreferrer">
+      <img src="${safe(message.attachment)}" alt="${message.attachment_kind === 'gif' ? 'GIF' : 'Photo'} from ${safe(message.name)}" loading="lazy"></a>` : ''
+    const reply = message.reply_to && message.reply_name ? `<button type="button" class="chat-quote" data-jump="${message.reply_to}">
+      <strong>${safe(message.reply_name)}</strong><span>${safe(message.reply_body)}</span></button>` : ''
+    const reactions = message.reactions?.length ? `<div class="chat-reactions">${message.reactions.map(r =>
+      `<button type="button" data-react="${message.id}" data-emoji="${safe(r.emoji)}" aria-pressed="${r.mine}" title="${r.mine ? 'Remove your reaction' : 'React'}">${safe(r.emoji)} ${r.count}</button>`).join('')}</div>` : ''
+    const status = message.own && typeof message.seen === 'boolean'
+      ? `<span class="chat-ticks${message.seen ? ' seen' : ''}" title="${message.seen ? 'Seen' : 'Sent'}" aria-label="${message.seen ? 'Seen' : 'Sent'}">${message.seen ? '✓✓' : '✓'}</span>` : ''
+    const canEdit = message.own && !message.deleted && message.body && Date.now() - date < editWindow
+    const actions = message.deleted ? '' : `<div class="chat-actions">
+      <button type="button" data-reply="${message.id}" title="Reply" aria-label="Reply">↩</button>
+      <button type="button" data-react-menu="${message.id}" title="React" aria-label="React">☺</button>
+      ${canEdit ? `<button type="button" data-edit="${message.id}" title="Edit" aria-label="Edit">✎</button>` : ''}
+      ${message.own ? `<button type="button" data-delete="${message.id}" title="Delete for everyone" aria-label="Delete">🗑</button>`
+        : `<button type="button" data-report="${message.id}" title="Report" aria-label="Report">⚑</button>`}
+      <div class="chat-react-menu" hidden>${reactionChoices.map(emoji => `<button type="button" data-react="${message.id}" data-emoji="${emoji}">${emoji}</button>`).join('')}</div></div>`
     return `<div class="community-message" data-message-id="${safe(message.id)}"><span class="community-avatar" aria-hidden="true">${safe(initials(message.name))}</span>
-      <div><div class="community-message-heading"><strong>${safe(message.name)}</strong>${timestamp}</div>
-      <p class="preserve">${body}</p></div>${message.own ? '' : `<button type="button" data-report="${message.id}">Report</button>`}</div>`
+      <div><div class="community-message-heading"><strong>${safe(message.name)}</strong>${timestamp}${message.edited ? '<span class="chat-edited">edited</span>' : ''}${status}</div>
+      ${reply}${body ? `<p class="preserve">${body}</p>` : ''}${media}${reactions}</div>${actions}</div>`
   }
   function showHistory(items, position) {
     if (items.length) {
@@ -571,8 +597,15 @@ export async function collaboration(context) {
     refreshing = true
     try {
       const result = await api(messagePath())
-      const key = JSON.stringify(result.messages.map(message => message.id))
+      const key = JSON.stringify(result.messages.map(message => [message.id, version(message)]))
       if (key !== last) {
+        for (const message of result.messages) {
+          const known = messages.get(message.id)
+          if (known && version(known) !== version(message)) {
+            messages.set(message.id, message)
+            history.querySelector(`[data-message-id="${message.id}"]`)?.replaceWith(document.createRange().createContextualFragment(messageHTML(message)))
+          }
+        }
         const follow = chatScroll && (!last || chatScroll.scrollHeight - chatScroll.clientHeight - chatScroll.scrollTop < 72)
         const additions = result.messages.filter(message => !messages.has(message.id))
         for (const message of additions) messages.set(message.id, message)
@@ -669,13 +702,67 @@ export async function collaboration(context) {
     typingSent = Date.now()
     api(messagePath('typing'), 'POST', {}).catch(() => {})
   })
+  const replyBar = app.querySelector('#reply-bar')
+  let replyTo = null
+  const setReply = message => {
+    replyTo = message?.id ?? null
+    replyBar.hidden = !message
+    if (!message) return
+    app.querySelector('#reply-name').textContent = 'Replying to ' + message.name
+    app.querySelector('#reply-text').textContent = message.body || (message.attachment_kind === 'gif' ? 'GIF' : 'Photo')
+    messageForm.elements.body.focus()
+  }
+  app.querySelector('#reply-cancel').addEventListener('click', () => setReply(null))
+  async function sendAttachment(attachment) {
+    await api(messagePath(), 'POST', { body: '', attachment, replyTo, clientId: crypto.randomUUID() })
+    setReply(null)
+    await refresh()
+    if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight
+  }
   submit(messageForm, async form => {
     const body = form.get('body')
+    if (!body.trim()) return
     if (pendingMessage?.body !== body) pendingMessage = { body, clientId: crypto.randomUUID() }
-    await api(messagePath(), 'POST', pendingMessage)
+    await api(messagePath(), 'POST', { ...pendingMessage, replyTo })
     pendingMessage = undefined
     if (messageForm.elements.body.value === body) messageForm.reset()
+    setReply(null)
     await refresh()
+  })
+  const photoInput = app.querySelector('#photo-input')
+  app.querySelector('#attach-photo').addEventListener('click', () => photoInput.click())
+  photoInput.addEventListener('change', async () => {
+    const file = photoInput.files[0]
+    photoInput.value = ''
+    if (!file) return
+    const tool = app.querySelector('#attach-photo')
+    tool.disabled = true
+    try { await sendAttachment({ kind: 'image', path: await uploadChatPhoto(file) }) }
+    catch (error) { notify(error.message) }
+    finally { tool.disabled = false }
+  })
+  app.querySelector('#attach-gif').addEventListener('click', () => {
+    openDialog('Send a GIF', `<div class="stack"><input type="search" id="gif-query" placeholder="Search GIFs" maxlength="50" aria-label="Search GIFs">
+      <div class="gif-grid" id="gif-results" role="list"><p class="muted">Loading…</p></div><p class="muted gif-credit">Powered by GIPHY</p></div>`)
+    const results = modal.querySelector('#gif-results')
+    const query = modal.querySelector('#gif-query')
+    let searchTimer
+    const search = async () => {
+      try {
+        const { gifs } = await api('messages/gifs' + (query.value.trim() ? '?q=' + part(query.value.trim()) : ''))
+        results.innerHTML = gifs.map(gif => `<button type="button" role="listitem" data-gif="${safe(gif.url)}" aria-label="${safe(gif.title || 'GIF')}">
+          <img src="${safe(gif.preview)}" alt="" loading="lazy"></button>`).join('') || '<p class="muted">No GIFs found.</p>'
+      } catch (error) { results.innerHTML = `<p class="muted">${safe(error.message)}</p>` }
+    }
+    query.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 350) })
+    results.addEventListener('click', async event => {
+      const choice = event.target.closest('[data-gif]')
+      if (!choice) return
+      modal.close()
+      try { await sendAttachment({ kind: 'gif', path: choice.dataset.gif }) } catch (error) { notify(error.message) }
+    })
+    search()
+    query.focus()
   })
   messageForm.elements.body.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
@@ -687,13 +774,88 @@ export async function collaboration(context) {
     try { await api(messagePath(blockedByYou ? 'unblock' : 'block'), 'POST', {}); await refresh() }
     catch (error) { notify(error.message) }
   })
-  history.addEventListener('click', event => {
-    const target = event.target.closest('[data-report]')
-    if (!target) return
-    dialog('Report message', area('reason', 'Reason', 500, true), 'Submit report', async fields => {
-      await api(messagePath('report'), 'POST', { ...fields, message: target.dataset.report })
-      modal.close()
-      notify('Report submitted.')
-    })
+  history.addEventListener('click', async event => {
+    const find = attribute => event.target.closest(`[${attribute}]`)
+    const messageFor = element => messages.get(Number(element.getAttribute(element.getAttributeNames().find(name => name.startsWith('data-') && /^\d+$/.test(element.getAttribute(name))))))
+    try {
+      if (find('data-react')) {
+        const target = find('data-react')
+        const message = messages.get(Number(target.dataset.react))
+        const mine = message?.reactions?.find(reaction => reaction.mine)
+        target.closest('.chat-react-menu')?.setAttribute('hidden', '')
+        await api(messagePath('react'), 'POST', { message: target.dataset.react, emoji: mine?.emoji === target.dataset.emoji ? null : target.dataset.emoji })
+        await refresh()
+      } else if (find('data-react-menu')) {
+        const menu = find('data-react-menu').parentElement.querySelector('.chat-react-menu')
+        for (const open of history.querySelectorAll('.chat-react-menu:not([hidden])')) if (open !== menu) open.hidden = true
+        menu.hidden = !menu.hidden
+      } else if (find('data-reply')) {
+        setReply(messageFor(find('data-reply')))
+      } else if (find('data-jump')) {
+        const target = history.querySelector(`[data-message-id="${find('data-jump').dataset.jump}"]`)
+        if (!target) return notify('That message is further back in the conversation.')
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        target.classList.add('chat-highlight')
+        setTimeout(() => target.classList.remove('chat-highlight'), 1600)
+      } else if (find('data-edit')) {
+        const message = messageFor(find('data-edit'))
+        dialog('Edit message', area('body', 'Message', 2000, true, message.body), 'Save', async fields => {
+          await api(messagePath('edit'), 'POST', { message: message.id, body: fields.body })
+          modal.close()
+          await refresh()
+        })
+      } else if (find('data-delete')) {
+        const message = messageFor(find('data-delete'))
+        dialog('Delete message?', '<p>This removes the message for everyone in the conversation.</p>', 'Delete for everyone', async () => {
+          await api(messagePath('delete'), 'POST', { message: message.id })
+          modal.close()
+          await refresh()
+        })
+      } else if (find('data-report')) {
+        const target = find('data-report')
+        dialog('Report message', area('reason', 'Reason', 500, true), 'Submit report', async fields => {
+          await api(messagePath('report'), 'POST', { ...fields, message: target.dataset.report })
+          modal.close()
+          notify('Report submitted.')
+        })
+      }
+    } catch (error) { notify(error.message) }
   })
+}
+
+// Chat photos are resized and re-encoded in the browser so each one fits the 256 KB image limit.
+// GIF files are sent as they are, to keep their animation.
+async function uploadChatPhoto(file) {
+  const send = async blob => {
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    let binary = ''
+    for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
+    const response = await fetch('/api/images', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: btoa(binary), purpose: 'message' }),
+    })
+    const result = await response.json()
+    if (!response.ok) throw new Error(result.error)
+    return result.path
+  }
+  if (file.type === 'image/gif') {
+    if (file.size > 256 * 1024) throw new Error('GIF files must be under 256 KB. Try the GIF search instead.')
+    return send(file)
+  }
+  const image = await createImageBitmap(file).catch(() => { throw new Error('Choose a JPEG, PNG, WebP or GIF image.') })
+  try {
+    const canvas = document.createElement('canvas')
+    const scale = Math.min(1, 1280 / Math.max(image.width, image.height))
+    canvas.width = Math.max(1, Math.round(image.width * scale))
+    canvas.height = Math.max(1, Math.round(image.height * scale))
+    const context = canvas.getContext('2d', { alpha: false })
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    for (const quality of [.82, .66, .5, .35]) {
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
+      if (blob?.size && blob.size <= 256 * 1024) return await send(blob)
+    }
+    throw new Error('This photo is too large to send.')
+  } finally { image.close() }
 }

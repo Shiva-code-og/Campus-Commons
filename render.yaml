@@ -3,6 +3,8 @@ services:
     name: campus-commons
     runtime: node
     plan: free
+    # Singapore is the closest Render region to the Supabase database in Mumbai (ap-south-1).
+    region: singapore
     autoDeployTrigger: "off"
     buildCommand: npm ci --prefix backend --omit=dev
     startCommand: npm start --prefix backend
@@ -21,6 +23,8 @@ services:
           type: keyvalue
           name: campus-commons-redis
           property: connectionString
+      - key: GIPHY_API_KEY
+        sync: false
       - key: APP_ORIGIN
         value: https://campus-commons-frontend-nfn4.vercel.app
   # Free Key Value: 25 MB, in-memory only, may restart at any time. The app tolerates that:
@@ -28,5 +32,6 @@ services:
   - type: keyvalue
     name: campus-commons-redis
     plan: free
+    region: singapore
     maxmemoryPolicy: noeviction
     ipAllowList: []
