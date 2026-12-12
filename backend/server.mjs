@@ -321,8 +321,10 @@ const embeddedWorker = REDIS_URL && process.env.EMBEDDED_WORKER !== 'false' ? st
 embeddedWorker?.ready.catch(() => console.error('Could not register background schedules.'))
 server.listen(port, host, () => {
   console.log(`Campus Commons: ${origin}`)
+  // Imports run from the web process in every mode. The BullMQ schedule in Redis can be lost when the free Redis
+  // restarts; ingestion_logs already limits each source to one run per 12 hours, so the two paths never double-import.
+  stopImports = scheduleOpportunityIngestion(DB,process.env)
   if (!REDIS_URL) {
-    stopImports = scheduleOpportunityIngestion(DB,process.env)
     const refreshAlerts = () => Promise.all([maintainOpportunityAlerts(DB), deliverDigests(DB, realtime.emitUpdate)])
       .catch(() => console.error('Scheduled alerts could not be refreshed.'))
     refreshAlerts()

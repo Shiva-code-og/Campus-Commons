@@ -138,7 +138,9 @@ export function ingestOpportunities(db,env,options={}) {
 
 export function scheduleOpportunityIngestion(db, env) {
   if (!configuredRepos(env).length && !greenhouseBoards(env).length && env.OPPORTUNITY_UNSTOP !== 'true') return
-  const tick = () => ingestOpportunities(db,env,{scheduled:true}).catch(() => console.error('Scheduled opportunity import failed.'))
+  const tick = () => ingestOpportunities(db,env,{scheduled:true})
+    .then(results => { for (const result of results) console.log(`Opportunity import · ${result.source}: ${result.status}, ${result.discovered} listings`) })
+    .catch(() => console.error('Scheduled opportunity import failed.'))
   tick()
   const interval = setInterval(tick, 60 * 60 * 1000).unref()
   return () => clearInterval(interval)
