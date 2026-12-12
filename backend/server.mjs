@@ -50,7 +50,9 @@ jobs?.on('error', () => {})
 const dashboard = jobs ? queueDashboard(jobs) : null
 const isOperator = student => Boolean(student) &&
   String(process.env.PLATFORM_ADMIN_IDS || '').split(',').some(id => id.trim() === student)
-const account = accounts(DB)
+const supabaseAuth = process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY
+  ? { url: httpsOrigin(process.env.SUPABASE_URL), key: process.env.SUPABASE_ANON_KEY } : null
+const account = accounts(DB, { signupOpen, publicOrigin: appOrigin || origin, supabase: supabaseAuth })
 const aiSettings = createAiSettings(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')
 const drafts = aiDrafts()
 const contentTypes = new Map([

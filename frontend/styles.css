@@ -1040,3 +1040,7 @@ dialog:has(.composer) { width: min(640px, calc(100% - 32px)); }
 .composer-count { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
 .composer-bar .primary { min-height: 40px; padding-inline: 1.3rem; border-radius: 999px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.account-divider { display: flex; align-items: center; gap: 12px; margin: 18px 0 14px; color: var(--muted); font-size: .82rem; }
+.account-divider::before, .account-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.account-google { width: 100%; min-height: 48px; gap: 10px; background: var(--surface); border-color: var(--border-strong); font-weight: 650; }
+.account-google:hover { background: var(--raised); border-color: var(--border-strong); }
