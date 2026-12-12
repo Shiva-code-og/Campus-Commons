@@ -1,0 +1,50 @@
+# Campus Commons release runbook
+
+## Hosting for the first pilot
+
+Run the built frontend, Node API, and Socket.IO on one Render web service. Keep the existing server-side PostgreSQL integration and provision separate Supabase databases for staging and production. Start with Redis, background workers, the optional Python ranking service, and media providers unset for the hosted free pilot. The single web process still runs the site's scheduled imports and reminders while awake. Render's free instance can sleep, so verify the pilot expectation for delayed jobs and cold starts.
+
+| Environment | Data | Release |
+| --- | --- | --- |
+| Local development | Local fixture or development Supabase project | Node and optional Docker Redis |
+| Staging | Separate PostgreSQL database with synthetic accounts | Docker Compose or an isolated Render service |
+| Production | Dedicated Supabase project and independent credentials | Approved commit on Render |
+
+Keep both `campus` and `campus_matching` outside Supabase's exposed schemas. Set the verified TLS session-pooler connection as Render's `DATABASE_URL` secret. Optional Redis, storage, and inference credentials belong in the environment of the services that use them. Keep `PUBLIC_SIGNUP=false` for the hosted preview. Enable signup after the pilot's enrollment and approval process is ready.
+
+## Prepare and release
+
+1. Create or connect the intended GitHub repository and run CI. CI builds the frontend, runs the Redis-backed regression suite, checks production npm advisories, and scans the source for secrets.
+2. In Render, link the repository and create the web service from `render.yaml`. Its health path is `/healthz`. The blueprint disables commit-triggered deployments.
+3. For GitHub-managed releases, configure `staging` and `production` environments. Set each `RENDER_DEPLOY_HOOK` as an environment secret and `RELEASE_URL` as an environment variable. Enable production reviewers where the repository plan supports them. For plans without protected environments, keep deploy hooks out of GitHub and have an authorized operator approve and deploy the tested commit directly from Render.
+4. Run **Release to Render** on the default branch. The workflow runs CI, requests deployment of the exact commit, and verifies that commit's health, frontend assets, anonymous session, and socket-ticket access boundary.
+5. On staging, verify two real browser sessions with synthetic accounts. Include sign-in, reconnecting chat, campus and private channel access, and an upload when storage is enabled. Confirm persisted data after restarting the web instance.
+6. Before inviting real students, resolve the Phase 6 launch gates, including email ownership verification, account deletion and cleanup, and a restore rehearsal against an isolated recovery database.
+
+For a local container check, copy the required variable names from `backend/.env.example` into an ignored root `.env.staging` and set the staging values:
+
+```sh
+docker compose -f compose.staging.yml up -d --build web
+node scripts/release-smoke.mjs http://127.0.0.1:4173
+```
+
+To run staging jobs, set `REDIS_URL=redis://redis:6379` in `.env.staging` and use `docker compose -f compose.staging.yml --profile jobs up -d --build`. The staging Redis service is private to its Compose network.
+
+## Monitor and respond
+
+- Check `/healthz` for database readiness, Redis state, and the Render commit. The response can be healthy with optional Redis unavailable.
+- Set a server-side `METRICS_TOKEN` to enable bearer-authenticated `/metrics`. It exposes HTTP status-class counts and duration buckets. Request IDs correlate responses with structured server errors. The logs include error category, status, and duration without request bodies or credentials.
+- If sign-in or the feed fails after a release, record the running revision and request ID, halt the rollout, and compare the health check and recent server errors. If Redis is the only degraded component, check the worker and queue before taking action on the database.
+- If a release introduced the regression, select the prior application revision in Render and run the smoke checks again. Database migrations remain applied. Rehearse backward compatibility in staging before approving a release.
+
+## Backup and recovery
+
+For a free Supabase project, schedule regular logical exports to encrypted storage you control. For example, with secure PostgreSQL service profiles already configured, run:
+
+```sh
+pg_dump --dbname=service=campus-production --format=custom --schema=campus --file=campus.dump
+pg_restore --list campus.dump
+pg_restore --dbname=service=campus-recovery --no-owner --no-acl --exit-on-error campus.dump
+```
+
+The recovery profile must point to an empty, isolated recovery database. Inspect the archive contents, verify representative row counts and membership boundaries, and run smoke checks with authorized synthetic fixtures. Keep an independent backup for private object storage when it is enabled. Optional matching vectors can be regenerated from authorized source data. Never put production export files or provider credentials into the repository.

@@ -1,0 +1,149 @@
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
+import { promisify } from 'node:util'
+
+const derive = promisify(scrypt)
+const random = () => randomBytes(32).toString('base64url')
+const digest = value => createHash('sha256').update(value).digest('hex')
+const now = () => Math.floor(Date.now() / 1000)
+const sessionTtl = 60 * 60 * 24 * 14
+const cookieName = '__Host-campus_session'
+const dummy = '00000000000000000000000000000000:' + '00'.repeat(64)
+const html = value => String(value).replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]))
+const cookie = (token, max = sessionTtl) => `${cookieName}=${token}; Path=/; Max-Age=${max}; Secure; HttpOnly; SameSite=Lax`
+const findToken = cookies => String(cookies || '').split(';').map(part => part.trim()).find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1)
+const tokenPattern = /^[A-Za-z0-9_-]{43}$/
+const links = '<div class="actions"><a href="/account/sign-in">Sign in</a><a href="/account/sign-up">Create an account</a><a href="/account/recover">Recover account</a></div>'
+const controls = {
+  'sign-in': ['Sign in', 'current-password'],
+  'sign-up': ['Create an account', 'new-password'],
+  recover: ['Recover your account', 'new-password'],
+}
+
+async function makeHash(password, salt = randomBytes(16).toString('hex')) {
+  const key = await derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 48 * 1024 * 1024 })
+  return salt + ':' + key.toString('hex')
+}
+async function verify(password, hash) {
+  const computed = await makeHash(password, hash.split(':')[0])
+  return timingSafeEqual(Buffer.from(computed), Buffer.from(hash))
+}
+function page(title, content, status = 200, headers = {}) {
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>${html(title)} · Campus Commons</title><link rel="stylesheet" href="/styles.css">
+    <main><section class="panel narrow"><p><a href="/">Campus Commons</a></p><h1>${html(title)}</h1>${content}</section></main></html>`,
+  { status, headers: {
+    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    ...headers,
+  } })
+}
+function form(action, message = '', status = 200) {
+  const [title, autocomplete] = controls[action]
+  return page(title, `<form method="post" class="stack">
+    ${message ? `<p class="error" role="alert">${html(message)}</p>` : ''}
+    <label>Email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+    ${action === 'recover' ? '<label>Recovery code<input name="recovery" autocomplete="off" maxlength="43" required></label>' : ''}
+    <label>${action === 'recover' ? 'New password' : 'Password'}<input name="password" type="password" autocomplete="${autocomplete}" maxlength="128" minlength="12" required></label>
+    <div><button class="primary">${title}</button></div></form>${links}`, status)
+}
+function recoveryPage(recovery, token) {
+  return page('Save your recovery code', `<p>Keep this code in your password manager. You’ll need it to reset your password.</p>
+    <p><strong>${html(recovery)}</strong></p><a class="button primary" href="/">Continue to Campus Commons</a>`,
+  200, { 'Set-Cookie': cookie(token) })
+}
+function redirect(token) {
+  return new Response(null, { status: 303, headers: { Location: '/', 'Cache-Control': 'no-store', 'Set-Cookie': cookie(token, token ? sessionTtl : 0) } })
+}
+
+export function accounts(db) {
+  const query = (sql, ...args) => db.prepare(sql).bind(...args)
+  let hashing = 0
+  async function identity(cookies) {
+    const token = findToken(cookies)
+    if (!token || !tokenPattern.test(token)) return null
+    return (await activeSession(digest(token)))?.id ?? null
+  }
+  async function activeSession(fingerprint) {
+    if (!/^[a-f0-9]{64}$/.test(fingerprint)) return null
+    return query(`SELECT a.id,s.expires FROM account_sessions s JOIN accounts a ON a.id=s.account AND a.version=s.version
+      WHERE s.token_hash=? AND s.expires>?`, fingerprint, now()).first()
+  }
+  async function session(id, version) {
+    const token = random()
+    await query('DELETE FROM account_sessions WHERE expires<=?', now()).run()
+    await query('INSERT INTO account_sessions VALUES (?,?,?,?)', digest(token), id, version, now() + sessionTtl).run()
+    return token
+  }
+  async function attempt(scope, max) {
+    const expiration = now() + 900
+    const row = await query(`INSERT INTO auth_limits VALUES (?,1,?) ON CONFLICT(scope) DO UPDATE SET
+      hits=CASE WHEN auth_limits.expires<=? THEN 1 ELSE auth_limits.hits+1 END,
+      expires=CASE WHEN auth_limits.expires<=? THEN excluded.expires ELSE auth_limits.expires END RETURNING hits`,
+      digest(scope), expiration, now(), now()).first()
+    return row.hits <= max
+  }
+  async function handle(request, action, clientIp) {
+    if (action === 'sign-out') {
+      if (request.method === 'GET') return page('Sign out', '<form method="post"><button class="primary">Sign out</button></form>')
+      if (request.method !== 'POST' || request.headers.get('origin') !== new URL(request.url).origin) return new Response('Forbidden', { status: 403 })
+      const token = findToken(request.headers.get('cookie'))
+      if (token && tokenPattern.test(token)) await query('DELETE FROM account_sessions WHERE token_hash=?', digest(token)).run()
+      return redirect('')
+    }
+    if (!Object.hasOwn(controls, action)) return new Response('Not found', { status: 404 })
+    if (request.method === 'GET') return form(action)
+    if (request.method !== 'POST' || request.headers.get('origin') !== new URL(request.url).origin) return new Response('Forbidden', { status: 403 })
+    if (!request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded') || !request.body) return form(action, 'Submit the account form.', 400)
+    const reader = request.body.getReader()
+    let raw = ''
+    const decoder = new TextDecoder()
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      raw += decoder.decode(value, { stream: true })
+      if (raw.length > 2500) {
+        await reader.cancel()
+        return form(action, 'This submission is too long.', 413)
+      }
+    }
+    const submitted = new URLSearchParams(raw + decoder.decode())
+    const email = (submitted.get('email') || '').trim().toLowerCase()
+    const password = submitted.get('password') || ''
+    const recovery = (submitted.get('recovery') || '').trim()
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12 || password.length > 128) {
+      return form(action, 'Enter an email and a password between 12 and 128 characters.', 400)
+    }
+    if (hashing >= 3) return form(action, 'Try again in a moment.', 429)
+    hashing++
+    try {
+      await query('DELETE FROM auth_limits WHERE expires<=?', now()).run()
+      if (!await attempt('ip:' + clientIp, 35) || !await attempt('account:' + email, 9)) return form(action, 'Too many attempts. Try again in 15 minutes.', 429)
+      const account = await query('SELECT * FROM accounts WHERE email=?', email).first()
+      if (action === 'sign-in') {
+        const valid = await verify(password, account?.password || dummy)
+        if (!valid || !account) return form(action, 'Email or password is incorrect.', 401)
+        return redirect(await session(account.id, account.version))
+      }
+      const nextRecovery = random()
+      const version = randomUUID()
+      if (action === 'sign-up') {
+        const id = randomUUID()
+        const hash = await makeHash(password)
+        const saved = await query('INSERT INTO accounts VALUES (?,?,?,?,?) ON CONFLICT(email) DO NOTHING', id, email, hash, digest(nextRecovery), version).run()
+        if (!saved.meta.changes) return form(action, 'An account with that email already exists. Sign in or recover it.', 409)
+        return recoveryPage(nextRecovery, await session(id, version))
+      }
+      if (!account || !tokenPattern.test(recovery) || !timingSafeEqual(Buffer.from(digest(recovery)), Buffer.from(account.recovery_hash))) {
+        return form(action, 'Email or recovery code is incorrect.', 401)
+      }
+      const saved = await query('UPDATE accounts SET password=?, recovery_hash=?, version=? WHERE id=? AND recovery_hash=?',
+        await makeHash(password), digest(nextRecovery), version, account.id, account.recovery_hash).run()
+      if (!saved.meta.changes) return form(action, 'This recovery code has already been used.', 409)
+      return recoveryPage(nextRecovery, await session(account.id, version))
+    } finally { hashing-- }
+  }
+  return { identity, activeSession, handle, sessionFingerprint: cookies => {
+    const token = findToken(cookies)
+    return token && tokenPattern.test(token) ? digest(token) : null
+  } }
+}

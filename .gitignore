@@ -1,0 +1,9 @@
+dist/
+.local/
+node_modules/
+.vercel/
+.env
+.env.*
+!.env.example
+*.dump
+*.backup

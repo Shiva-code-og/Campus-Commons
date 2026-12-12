@@ -1,0 +1,715 @@
+const app = document.querySelector('#app')
+const nav = document.querySelector('#nav')
+const modal = document.querySelector('#modal')
+const status = document.querySelector('#status')
+const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))
+const part = encodeURIComponent
+const signIn = '/account/sign-in'
+const signOut = '/account/sign-out'
+const motionPreference = matchMedia('(prefers-reduced-motion: reduce)')
+const motion = import('/motion.js').catch(() => null)
+const params = new URLSearchParams(location.search)
+const page = params.get('page') || 'feed'
+const offset = Math.max(0, Number.parseInt(params.get('offset'), 10) || 0)
+let session
+let noticeTimer
+let realtime
+
+const navIcons = {
+  feed: 'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
+  people: 'M21 21l-5-5 M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0',
+  campuses: 'M3 9l9-5 9 5 M5 10h14 M7 10v8 M12 10v8 M17 10v8 M4 20h16',
+  network: 'M7 12h10 M7 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M23 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  hackathons: 'M5 21V4 M5 5h14l-3 5 3 5H5',
+  projects: 'M3 7h6l2 2h10v10H3z',
+  workspaces: 'M4 4h16v16H4z M4 9h16 M9 9v11',
+  opportunities: 'M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M10 12v2h4v-2',
+  matching: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
+  growth: 'M4 19h16 M7 15v-4 M12 15V7 M17 15V4',
+  messages: 'M4 5h16v12H9l-5 4z',
+  notifications: 'M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 21h4',
+  saved: 'M6 4h12v16l-6-4-6 4z',
+  profile: 'M5 21v-2a7 7 0 0 1 14 0v2 M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+}
+
+function navIcon(key) {
+  return `<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${navIcons[key]}"/></svg>`
+}
+
+function workspaceNavigation() {
+  const groups = [
+    ['Community', [['feed', 'Feed'], ['people', 'Discover'], ['campuses', 'Campuses'], ['network', 'Network']]],
+    ['Build', [['projects', 'Projects'], ['workspaces', 'Workspaces'], ['hackathons', 'Hackathons'], ['opportunities', 'Opportunities'], ['matching', 'Matching'], ['growth', 'Growth']]],
+    ['Personal', [['messages', 'Messages'], ['notifications', 'Updates'], ['saved', 'Saved'], ['profile', 'Profile']]],
+  ]
+  const active = { edit: 'profile', team: 'projects' }[page] || page
+  const section = groups.find(([, links]) => links.some(([key]) => key === active))
+  const label = section?.[1].find(([key]) => key === active)?.[1] || 'AI settings'
+  const brand = document.querySelector('.brand')
+  const search = document.querySelector('#quick-search')
+
+  app.insertAdjacentHTML('beforebegin', `<aside class="workspace-sidebar">
+    <div class="workspace-brand"></div><div class="workspace-search"></div>
+    <nav class="app-rail" id="workspace-navigation" aria-label="Workspace">
+      ${groups.map(([group, links]) => `<div class="nav-group"><p>${group}</p>
+        ${links.map(([key, name]) => `<a href="${key === 'feed' ? '/' : '/?page=' + key}" ${active === key ? 'aria-current="page"' : ''}>
+          ${navIcon(key)}${name}${['messages', 'notifications'].includes(key) ? `<small id="${key}-count" hidden></small>` : ''}</a>`).join('')}
+      </div>`).join('')}
+    </nav></aside>`)
+  document.querySelector('.workspace-brand').append(brand)
+  document.querySelector('.workspace-search').append(search)
+  search.hidden = false
+  search.querySelector('button').innerHTML = navIcon('people')
+  nav.insertAdjacentHTML('beforebegin', `<div class="workspace-location">
+    <button type="button" class="workspace-menu" aria-controls="workspace-sidebar" aria-expanded="false">Menu</button>
+    <span class="workspace-section">${section?.[0] || 'Account'}</span><span class="workspace-divider" aria-hidden="true">/</span><strong>${label}</strong>
+  </div>`)
+  const sidebar = document.querySelector('.workspace-sidebar')
+  sidebar.id = 'workspace-sidebar'
+  const menu = document.querySelector('.workspace-menu')
+  menu.addEventListener('click', () => {
+    const expanded = sidebar.classList.toggle('is-open')
+    menu.setAttribute('aria-expanded', expanded)
+  })
+}
+
+async function api(path, method = 'GET', data, requestHeaders) {
+  const headers = new Headers(requestHeaders)
+  if (data !== undefined) headers.set('Content-Type', 'application/json')
+  const response = await fetch('/api/' + path, {
+    method, headers,
+    body: data === undefined ? undefined : JSON.stringify(data),
+  })
+  const result = await response.json()
+  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status })
+  return result
+}
+function notify(message) {
+  clearTimeout(noticeTimer)
+  status.textContent = message
+  noticeTimer = setTimeout(() => { status.textContent = '' }, 4500)
+}
+function show(html) {
+  app.innerHTML = html
+  app.setAttribute('aria-busy', 'false')
+  document.body.classList.remove('app-starting', 'app-opening-chat')
+}
+
+function showPageSkeleton() {
+  let layout = 'list'
+  if (page === 'ai-settings' || page === 'edit' || !session.profile) layout = 'form'
+  else if (page === 'feed' || page === 'saved') layout = 'feed'
+  else if (page === 'messages') layout = 'messages'
+
+  const row = `<div class="skeleton-row">
+    <span class="skeleton-block skeleton-avatar"></span>
+    <div><span class="skeleton-block skeleton-line short"></span><span class="skeleton-block skeleton-line"></span></div>
+  </div>`
+  const card = `<div class="skeleton-card">${row}<span class="skeleton-block skeleton-line"></span><span class="skeleton-block skeleton-line short"></span></div>`
+  const items = layout === 'feed' ? card.repeat(3)
+    : layout === 'form' ? `<div class="skeleton-card">${'<span class="skeleton-block skeleton-field"></span>'.repeat(3)}</div>`
+    : `<div class="skeleton-card">${row.repeat(5)}</div>`
+
+  app.innerHTML = `<div class="page-skeleton skeleton-${layout}" aria-hidden="true">
+    <div class="skeleton-content"><span class="skeleton-block skeleton-title"></span>
+    <span class="skeleton-block skeleton-line skeleton-summary"></span>${items}</div>
+    ${['feed', 'messages'].includes(layout) ? `<div class="skeleton-card skeleton-aside">${row}<span class="skeleton-block skeleton-field"></span></div>` : ''}
+  </div>`
+}
+async function aiSettings() {
+  const settings = await api('ai-settings')
+  show(`<section class="panel narrow stack"><h1>AI settings</h1>
+    <p>Connect your own Gemini API key to use AI matching, opportunity analysis, and Campus Assistant answers.</p>
+    <p class="muted">Your Google project supplies the quota. Use a free-tier project if you want to avoid charges.</p>
+    <p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get a Gemini API key in Google AI Studio</a></p>
+    <p id="ai-key-status" role="status">${settings.connected ? 'Gemini connected' : 'Gemini disconnected'}</p>
+    <form class="stack" id="ai-key-form">
+      <label>Gemini API key<input type="password" name="key" minlength="20" maxlength="200" autocomplete="off" required></label>
+      <p class="muted">The key is kept in server memory for this signed-in session, for up to 12 hours. Signing out or restarting the server clears the connection.</p>
+      <div class="actions"><button class="primary">${settings.connected ? 'Replace key' : 'Connect Gemini'}</button>
+      ${settings.connected ? '<button id="remove-ai-key" type="button">Disconnect</button>' : ''}</div><p class="error" role="alert"></p>
+    </form></section>`)
+  const form = app.querySelector('#ai-key-form')
+  submit(form, async fields => {
+    await api('ai-settings', 'PUT', { key: fields.get('key') })
+    form.reset()
+    await aiSettings()
+    notify('Gemini connected.')
+  })
+  const disconnect = app.querySelector('#remove-ai-key')
+  disconnect?.addEventListener('click', async () => {
+    disconnect.disabled = true
+    try {
+      await api('ai-settings', 'DELETE')
+      await aiSettings()
+      notify('Gemini disconnected.')
+    } catch (error) { notify(error.message) }
+    finally { disconnect.disabled = false }
+  })
+}
+async function operations() {
+  const status = await api('operations/jobs')
+  show(`<section class="panel stack"><div><h1>Background jobs</h1>
+    <p class="muted">Redis status: ${safe(status.redis)}</p></div>
+    ${status.counts ? `<dl class="form-grid">${Object.entries(status.counts).map(([name,count]) =>
+      `<div class="notice"><dt>${safe(name[0].toUpperCase() + name.slice(1))}</dt><dd>${safe(count)}</dd></div>`).join('')}</dl>` : ''}
+    <div class="actions"><a class="button" href="/?page=operations">Refresh queue counts</a>
+    ${status.redis === 'ready' ? '<a class="button" href="/operations/queues">Open queue dashboard</a>' : ''}</div></section>`)
+}
+function empty(message) { return `<p class="notice muted">${safe(message)}</p>` }
+function avatar(student) {
+  return student.photo ? `<img class="avatar" src="${safe(student.photo)}" alt="">` :
+    `<span class="avatar" aria-hidden="true">${safe((student.name || '?').charAt(0).toUpperCase())}</span>`
+}
+function pager(more, size) {
+  const url = next => {
+    const copy = new URLSearchParams(params)
+    copy.set('offset', next)
+    return '/?' + safe(copy.toString())
+  }
+  return `<div class="pager">${offset ? `<a class="button" href="${url(Math.max(0, offset - size))}">Previous</a>` : ''}
+    ${more ? `<a class="button" href="${url(offset + size)}">Next</a>` : ''}</div>`
+}
+function openDialog(title, content) {
+  modal.innerHTML = `<div class="heading"><h2 id="dialog-title">${safe(title)}</h2>
+    <button type="button" data-close>Close</button></div>${content}`
+  if (!modal.open) modal.showModal()
+  if (!motionPreference.matches) motion.then(module => { if (modal.open) module?.enter(modal) })
+}
+modal.addEventListener('click', event => { if (event.target.closest('[data-close]')) modal.close() })
+
+function submit(form, perform) {
+  form.addEventListener('submit', async event => {
+    event.preventDefault()
+    const button = event.submitter
+    const error = form.querySelector('.error')
+    if (button) button.disabled = true
+    if (button) button.setAttribute('aria-busy', 'true')
+    if (error) error.textContent = ''
+    try { await perform(new FormData(form)) }
+    catch (problem) { if (error) error.textContent = problem.message; else notify(problem.message) }
+    finally {
+      if (button) {
+        button.disabled = false
+        button.removeAttribute('aria-busy')
+      }
+    }
+  })
+}
+
+async function upload(file,purpose) {
+  if (!file?.size) return ''
+  if (file.size > 256 * 1024) throw new Error('Choose an image under 256 KB.')
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const content = btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''))
+  return (await api('images', 'POST', { content,purpose })).path
+}
+const steps = [
+  ['Introduce yourself', [['name','Full name',100,true],['photo','Profile picture'],['cover','Cover photo'],['bio','Bio',750]]],
+  ['Your college and skills', [['college','College',120,true],['branch','Branch',100,true],['year','Academic year',30,true],['skills','Skills',300],['technologies','Technologies',300],['domains','Domains',300]]],
+  ['What you’re interested in', [['interests','Interests',300],['experience','Project experience',750],['availability','Availability']]],
+  ['Links and achievements', [['github','GitHub',500],['linkedin','LinkedIn',500],['portfolio','Portfolio',500],['achievements','Achievements',750],['matching','Include my profile in collaborator recommendations']]],
+]
+function field([key, label, max, required], draft) {
+  const content = safe(draft[key])
+  if (key === 'matching') return `<label class="span">${label}<select name="matching"><option value="no">No</option><option value="yes" ${draft.matching === 'yes' ? 'selected' : ''}>Yes</option></select></label>`
+  if (key === 'photo') return `<label class="span">${label}<input type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+    ${content ? `<div class="span"><img class="avatar" src="${content}" alt="Current profile picture"><label><span><input name="removePhoto" type="checkbox"> Remove photo</span></label></div>` : ''}`
+  if (key === 'cover') return `<label class="span">${label}<input type="file" name="cover" accept="image/png,image/jpeg,image/webp"><small>Choose a wide image for the top of your profile.</small></label>
+    ${content ? `<div class="span"><img class="profile-edit-cover" src="${content}" alt="Current cover photo"><label><span><input name="removeCover" type="checkbox"> Remove cover</span></label></div>` : ''}`
+  if (key === 'year' || key === 'availability') {
+    const options = key === 'year' ? ['1st year','2nd year','3rd year','4th year','5th year','Postgraduate','Other'] :
+      ['Open to collaboration','Open to mentorship','Open to collaboration and mentorship','Unavailable']
+    return `<label>${label}<select name="${key}" ${required ? 'required' : ''}><option value="">Select</option>
+      ${options.map(option => `<option ${draft[key] === option ? 'selected' : ''}>${option}</option>`).join('')}</select></label>`
+  }
+  if (['skills','technologies','domains','interests'].includes(key)) {
+    return `<label>${label}<textarea name="${key}" maxlength="${max}">${content}</textarea><small>Separate items with commas. Put each named group on its own line.</small></label>`
+  }
+  if (max > 500) return `<label class="span">${label}<textarea name="${key}" maxlength="${max}">${content}</textarea></label>`
+  const type = ['github','linkedin','portfolio'].includes(key) ? 'url' : 'text'
+  const placeholder = key === 'interests' ? 'Hackathons, internships, projects' : ''
+  return `<label>${label}<input type="${type}" name="${key}" value="${content}" placeholder="${placeholder}" maxlength="${max}" ${required ? 'required' : ''}></label>`
+}
+async function uploadCover(file) {
+  const image = await createImageBitmap(file).catch(() => { throw new Error('Choose a JPEG, PNG, or WebP cover photo.') })
+  try {
+    const canvas = document.createElement('canvas')
+    const scale = Math.min(1, 1400 / image.width, 720 / image.height)
+    canvas.width = Math.max(1, Math.round(image.width * scale))
+    canvas.height = Math.max(1, Math.round(image.height * scale))
+    const context = canvas.getContext('2d', { alpha: false })
+    context.fillStyle = '#e1e8f9'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    for (const quality of [.84, .68, .48, .3]) {
+      const compressed = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
+      if (compressed?.size && compressed.size <= 256 * 1024) return await upload(compressed)
+    }
+    throw new Error('Choose a smaller cover photo.')
+  } finally { image.close() }
+}
+function editProfile(existing) {
+  const draft = { ...existing }
+  let step = 0
+  let picture
+  let coverPicture
+  function saveStep(form) {
+    for (const [key, value] of form) {
+      if (key === 'photo') { if (value.size) picture = value }
+      else if (key === 'cover') { if (value.size) coverPicture = value }
+      else if (key === 'removePhoto') { draft.photo = ''; picture = undefined }
+      else if (key === 'removeCover') { draft.cover = ''; coverPicture = undefined }
+      else draft[key] = value
+    }
+  }
+  function render() {
+    const [title, current] = steps[step]
+    const last = existing || step === steps.length - 1
+    show(`<section class="panel ${existing ? 'profile-edit' : 'narrow'}"><div class="heading"><h1>${existing ? 'Edit profile' : 'Create your profile'}</h1>
+      ${existing ? '<a class="button" href="/?page=profile">Cancel</a>' : ''}</div>
+      ${existing ? '' : `<p class="muted">Step ${step + 1} of 4</p><progress value="${step + 1}" max="4" aria-label="Profile setup progress"></progress><h2>${title}</h2>`}
+      <p class="muted">Profile details are visible to signed-in members. Your sign-in email stays private.</p>
+      <form id="profile-form">${existing ? steps.map(([heading, group]) => `<fieldset class="profile-edit-group"><legend>${heading}</legend>
+        <div class="form-grid">${group.map(item => field(item, draft)).join('')}</div></fieldset>`).join('') :
+        `<div class="form-grid">${current.map(item => field(item, draft)).join('')}</div>`}
+        <div class="actions">${step ? '<button type="button" id="back">Back</button>' : ''}
+          <button class="primary">${last ? 'Save profile' : 'Continue'}</button></div><p class="error" role="alert"></p>
+      </form></section>`)
+    const form = document.querySelector('#profile-form')
+    document.querySelector('#back')?.addEventListener('click', () => { saveStep(new FormData(form)); step--; render() })
+    submit(form, async data => {
+      saveStep(data)
+      if (!last) { step++; render(); return }
+      if (picture) { draft.photo = await upload(picture); picture = undefined }
+      if (coverPicture) { draft.cover = await uploadCover(coverPicture); coverPicture = undefined }
+      await api('profile', 'PUT', draft)
+      location.assign(existing ? '/?page=profile' : '/')
+    })
+  }
+  render()
+}
+
+async function compose() {
+  const current = params.get('category')
+  const {institutions} = await api('campuses')
+  const campuses = institutions.filter(campus=>campus.state==='approved' && campus.membership==='verified')
+  openDialog('Create a post', `<form id="compose" class="stack">
+    <label>Category<select name="category">${session.categories.map(category => `<option ${category === current ? 'selected' : ''}>${safe(category)}</option>`).join('')}</select></label>
+    ${campuses.length ? `<label>Audience<select name="institution">${campuses.map(campus=>`<option value="${safe(campus.id)}">${safe(campus.name)} · verified campus only</option>`).join('')}
+      <option value="">All signed-in members</option></select></label>` : ''}
+    <label>Post<textarea name="body" maxlength="4000" required placeholder="What would you like to share?"></textarea></label>
+    <label>Attachment link (optional)<input type="url" name="attachment" maxlength="1000" placeholder="https://"></label>
+    <label>Or attach an image<input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+    <div class="actions"><button class="primary">Publish post</button></div><p class="error" role="alert"></p></form>`)
+  submit(modal.querySelector('form'), async form => {
+    const image = form.get('image')
+    if (image.size && form.get('attachment').trim()) throw new Error('Choose one attachment.')
+    const institution = form.get('institution') || ''
+    await api('posts', 'POST', { body: form.get('body'), category: form.get('category'), institution,
+      attachment: image.size ? await upload(image,institution ? 'campus_post' : 'community') : form.get('attachment') })
+    modal.close()
+    if (offset || page === 'saved' || (current && current !== form.get('category'))) {
+      location.assign('/?category=' + part(form.get('category')))
+    } else { await feed(); notify('Post published.') }
+  })
+}
+async function comments(id) {
+  const { comments: list } = await api(`posts/${part(id)}/comments`)
+  openDialog('Comments', `<div class="comments">${list.length ? list.map(comment => `<div class="comment"><strong>${safe(comment.name)}</strong><p class="preserve">${safe(comment.body)}</p></div>`).join('') : '<p class="muted">Start the conversation.</p>'}</div>
+    <form class="stack"><label>Add a comment<textarea name="body" maxlength="1200" required></textarea></label>
+    <div><button class="primary">Post comment</button></div><p class="error" role="alert"></p></form>`)
+  submit(modal.querySelector('form'), async form => {
+    await api(`posts/${part(id)}/comments`, 'POST', { body: form.get('body') })
+    const count = app.querySelector(`[data-action="comments"][data-id="${CSS.escape(id)}"]`)
+    if (count) count.textContent = `Comments (${Number(count.dataset.count) + 1})`
+    if (count) count.dataset.count = Number(count.dataset.count) + 1
+    await comments(id)
+  })
+}
+function managePost(action, button, id) {
+  const editing = action === 'edit-post'
+  const currentBody = button.closest('.post').querySelector('.post-body').textContent
+  openDialog(editing ? 'Edit post' : 'Delete post', `<form class="stack">
+    ${editing ? `<label>Post text<textarea name="body" maxlength="4000" required>${safe(currentBody)}</textarea></label>` :
+      '<p>This will remove the post and its comments from the community.</p>'}
+    <div class="actions"><button type="button" data-close>Cancel</button>
+      <button class="${editing ? 'primary' : 'danger'}">${editing ? 'Save changes' : 'Delete post'}</button></div>
+    <p class="error" role="alert"></p></form>`)
+  modal.querySelector(editing ? 'textarea' : 'form [data-close]').focus()
+  submit(modal.querySelector('form'), async data => {
+    await api('posts/' + part(id), editing ? 'PATCH' : 'DELETE', editing ? { body: data.get('body') } : undefined)
+    modal.close()
+    notify(editing ? 'Post updated.' : 'Post deleted.')
+    try {
+      await feed()
+      const editButton = editing ? app.querySelector(`[data-action="edit-post"][data-id="${CSS.escape(id)}"]`) : null
+      const nextFocus = editButton || app.querySelector('.feed-heading h1')
+      nextFocus?.focus({ preventScroll: true })
+    } catch (error) { notify(error.message) }
+  })
+}
+
+async function feed() {
+  const current = params.get('category') || ''
+  const saved = page === 'saved'
+  const { posts, more } = await api(`posts?category=${part(current)}&saved=${Number(saved)}&offset=${offset}&id=${part(params.get('post') || '')}`)
+  show(`<div class="layout"><section class="panel feed" aria-label="Posts"><div class="heading feed-heading">
+      <div><h1 tabindex="-1">${safe(saved ? 'Saved posts' : current || 'Community feed')}</h1>
+      <p class="muted">${saved ? 'Revisit the posts you bookmarked.' : 'See what students are building and join the conversation.'}</p></div>
+      ${saved ? '' : '<button class="primary" data-action="compose"><span aria-hidden="true">＋</span> Create post</button>'}</div>
+      <nav class="sidebar" aria-label="Post categories">
+      ${['', ...session.categories].map(category => `<a href="${category ? '/?category=' + part(category) : '/'}" ${!saved && category === current ? 'aria-current="page"' : ''}>${safe(category || 'All posts')}</a>`).join('')}
+      </nav>
+      ${posts.length ? posts.map(post => `<article class="post"><div class="post-head">${avatar(post)}<div>
+        <a href="/?page=profile&id=${part(post.author)}"><strong>${safe(post.name)}</strong></a>
+        <p class="meta">${safe(post.college)} · <time datetime="${safe(post.created.replace(' ', 'T'))}Z">${safe(post.created.slice(0, 10))}</time></p></div><span class="badge">${safe(post.category)}</span></div>
+        ${post.campus_name ? `<p><span class="badge">${safe(post.campus_name)} · Campus only</span></p>` : ''}
+        <p class="post-body">${safe(post.body)}</p>
+        ${post.edited_at ? '<p class="meta post-edited">Edited</p>' : ''}
+        ${post.attachment ? post.attachment.startsWith('/api/images/') ? `<a href="${safe(post.attachment)}" target="_blank" rel="noopener"><img class="post-image" src="${safe(post.attachment)}" alt="Image attached to post" loading="lazy"></a>` :
+          `<a href="${safe(post.attachment)}" target="_blank" rel="noopener noreferrer">Open attachment</a>` : ''}
+        <div class="actions"><button data-action="like" data-id="${safe(post.id)}" aria-pressed="${Boolean(post.liked)}">Like (${post.likes})</button>
+        <button data-action="comments" data-id="${safe(post.id)}" data-count="${post.comments}">Comments (${post.comments})</button>
+        <button data-action="save" data-id="${safe(post.id)}" aria-pressed="${Boolean(post.saved)}">${post.saved ? 'Saved' : 'Save'}</button>
+        ${post.author === session.profile.id ? `<div class="post-owner actions">
+          <button data-action="edit-post" data-id="${safe(post.id)}">Edit</button>
+          <button data-action="delete-post" data-id="${safe(post.id)}">Delete</button></div>` : ''}</div></article>`).join('') :
+        `<div class="feed-empty">
+          <span class="feed-empty-icon">${navIcon(saved ? 'saved' : 'feed')}</span>
+          <h2>${saved ? 'No saved posts yet' : 'No posts here yet'}</h2>
+          <p class="muted">${saved ? 'Bookmark a post to find it here later.' : 'Share what you’re building or ask the community a question.'}</p>
+          ${saved ? '<a class="button" href="/">Browse feed</a>' : '<button type="button" class="button" data-action="compose">Write a post</button>'}
+        </div>`}
+      ${pager(more, 20)}</section>
+      <aside class="panel feed-side"><h2>Find a collaborator</h2><p class="muted">Search the student directory by skill, project experience, or availability.</p>
+      <form action="/" method="get"><input type="hidden" name="page" value="people"><label for="feed-skill">Technical skill</label>
+      <input id="feed-skill" name="skill" maxlength="120" placeholder="e.g. Python"><button class="button">Search students</button></form>
+      <div class="feed-shortcuts">
+        <a href="/?page=projects">${navIcon('projects')} Browse projects <span aria-hidden="true">→</span></a>
+        <a href="/?page=opportunities">${navIcon('opportunities')} Explore opportunities <span aria-hidden="true">→</span></a>
+      </div></aside></div>`)
+}
+
+function studentRow(student) {
+  const skills = (student.skills || '').split(',').map(skill => skill.trim()).filter(Boolean)
+  return `<article class="person"><div class="person-head">${avatar(student)}<div><h3>${safe(student.name)}</h3>
+    <p class="muted">${safe(student.college)} · ${safe(student.branch)} · ${safe(student.year)}</p></div></div>
+    <div class="chips">${skills.slice(0, 6).map(skill => `<span class="badge">${safe(skill)}</span>`).join('')}</div>
+    <p class="muted">${safe(student.availability)}</p>
+    <a class="button" href="/?page=profile&id=${part(student.id)}" aria-label="View ${safe(student.name)}’s profile">View profile</a></article>`
+}
+async function people() {
+  const { people: list, more } = await api('people?' + params.toString())
+  const filters = [['q','Search'],['skill','Technical skill'],['branch','Branch'],['year','Academic year'],
+    ['interest','Shared interest'],['experience','Project experience'],['availability','Availability']]
+  show(`<section class="hero"><h1>Discover students</h1><p>Find people to learn with, build with, or invite to your next project.</p></section>
+    <form class="panel"><input type="hidden" name="page" value="people"><div class="form-grid">
+      ${filters.map(([key, label]) => stepFilter(key, label)).join('')}</div>
+      <div class="actions"><button class="primary">Search students</button><a class="button" href="/?page=people">Clear filters</a></div></form>
+    <section aria-label="Search results" class="panel people-grid">${list.length ? `<div class="directory-head" aria-hidden="true"><span>Student</span><span>Skills</span><span>Availability</span><span></span></div>${list.map(studentRow).join('')}` : empty('No students match these filters.')}</section>
+    ${pager(more, 24)}`)
+}
+function stepFilter(key, label) {
+  if (key === 'year' || key === 'availability') return field([key, label], { [key]: params.get(key) })
+  return `<label>${label}<input name="${key}" maxlength="120" value="${safe(params.get(key))}"></label>`
+}
+function connectionActions(student, connection) {
+  if (!connection) return `<button class="primary" data-action="request" data-id="${safe(student.id)}">Connect</button>`
+  if (connection.status === 'pending' && connection.sender !== session.profile.id) {
+    return `<button class="primary" data-action="accepted" data-id="${safe(student.id)}">Accept</button>
+      <button data-action="declined" data-id="${safe(student.id)}">Decline</button>`
+  }
+  const labels = { pending: 'Request sent', accepted: 'Connected', declined: 'Request closed' }
+  return `<span class="badge">${labels[connection.status]}</span>`
+}
+function profileTopics(student) {
+  const groups = new Map()
+  const seen = new Set()
+  const labels = /(^|[\s,;])(?:((?:frontend\s*&\s*backend|front[ -]?end|back[ -]?end|tools\s*&\s*security|ai\s*\/\s*llm|languages|databases|frameworks|libraries|tools|platforms|devops|security|cloud|technologies|skills|domains|interests))):\s*/gi
+  for (const [key, fallback] of [['skills','Skills'],['technologies','Technologies'],['domains','Domains'],['interests','Interests']]) {
+    const source = student[key] || ''
+    let group = fallback
+    let start = 0
+    const add = text => {
+      const bucket = groups.get(group) || []
+      for (const value of text.split(/[,;\n]/).map(item => item.trim()).filter(Boolean)) {
+        const normalized = value.toLowerCase()
+        if (!seen.has(normalized)) {
+          seen.add(normalized)
+          bucket.push(value)
+        }
+      }
+      if (bucket.length) groups.set(group, bucket)
+    }
+    for (const match of source.matchAll(labels)) {
+      add(source.slice(start, match.index))
+      group = [...groups.keys()].find(label => label.toLowerCase() === match[2].toLowerCase()) ||
+        match[2].replace(/^./, letter => letter.toUpperCase())
+      start = match.index + match[0].length
+    }
+    add(source.slice(start))
+  }
+  return groups
+}
+
+function profileIcon(key) {
+  const paths = {
+    github: '<path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.87c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.58 9.58 0 0 1 5 0c1.9-1.29 2.74-1.02 2.74-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.76c0 .26.18.57.69.47A10 10 0 0 0 12 2Z"/>',
+    linkedin: '<rect x="3" y="3" width="18" height="18" rx="3" fill="currentColor" stroke="none"/><path d="M8 10v7m4-7v7m0-4c0-4 5-4 5 0v4" stroke="white"/><circle cx="8" cy="7" r="1" fill="white" stroke="none"/>',
+    portfolio: '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M8 6V4h8v2M3 12h18m-11 0v2h4v-2"/>',
+    edit: '<path d="m4 16 11-11 4 4L8 20H4zM13 7l4 4"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2m-8 3h2"/>',
+    external: '<path d="M8 16 17 7M9 7h8v8"/>',
+  }
+  return `<svg class="nav-icon profile-icon-${key}" viewBox="0 0 24 24" aria-hidden="true">${paths[key]}</svg>`
+}
+
+function profileCalendar(studentId) {
+  const panel = app.querySelector('#profile-activity')
+  const yearSelect = panel.querySelector('[name="activity-year"]')
+  const monthSelect = panel.querySelector('[name="activity-month"]')
+  const display = panel.querySelector('.profile-calendar-result')
+  const summary = panel.querySelector('.profile-activity-summary')
+  const today = new Date().toISOString().slice(0, 10)
+  const currentYear = Number(today.slice(0, 4))
+  const cache = new Map()
+  const getMonth = new Intl.DateTimeFormat(undefined, {month:'short', timeZone:'UTC'})
+  const getDate = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeZone:'UTC'})
+  let loadVersion = 0
+  yearSelect.innerHTML = Array.from({ length: currentYear - 1999 }, (_, index) =>
+    `<option>${currentYear - index}</option>`).join('')
+  monthSelect.innerHTML = '<option value="">Full year</option>' + Array.from({length:12}, (_, index) =>
+    `<option value="${index}">${getMonth.format(new Date(Date.UTC(currentYear, index, 1)))}</option>`).join('')
+
+  function details(button) {
+    display.querySelector('.profile-calendar-detail').textContent = button.getAttribute('aria-label')
+    display.querySelector('[tabindex="0"]')?.setAttribute('tabindex', '-1')
+    button.tabIndex = 0
+  }
+  async function render() {
+    const version = ++loadVersion
+    const year = Number(yearSelect.value)
+    const fullYear = monthSelect.value === ''
+    const month = fullYear ? 0 : Number(monthSelect.value)
+    if (!cache.has(year)) {
+      display.setAttribute('aria-busy', 'true')
+      display.innerHTML = '<div class="profile-calendar-loading"><span class="skeleton-block skeleton-line"></span><span class="skeleton-block skeleton-line"></span></div>'
+      summary.textContent = 'Loading activity…'
+      try {
+        const { days } = await api(`people/${part(studentId)}/activity?year=${year}`)
+        cache.set(year, days)
+      } catch (error) {
+        if (version === loadVersion && panel.isConnected) {
+          summary.textContent = ''
+          display.innerHTML = `<p role="alert" class="error">${safe(error.message)}</p><button type="button">Retry</button>`
+          display.querySelector('button').addEventListener('click', render)
+          display.removeAttribute('aria-busy')
+        }
+        return
+      }
+    }
+    if (version !== loadVersion || !panel.isConnected) return
+    const counts = new Map(cache.get(year).map(day => [day.day, day]))
+    const firstDay = new Date(Date.UTC(year, month, 1))
+    const end = Date.UTC(year, fullYear ? 12 : month + 1, 1)
+    const padding = (firstDay.getUTCDay() + 6) % 7
+    const cells = Array(padding).fill('<span aria-hidden="true"></span>')
+    const months = []
+    let total = 0
+    let active = 0
+    for (let date = firstDay; date.valueOf() < end; date.setUTCDate(date.getUTCDate() + 1)) {
+      const day = date.toISOString().slice(0, 10)
+      if (date.getUTCDate() === 1) months.push({ label: getMonth.format(date), column: Math.floor(cells.length / 7) + 1 })
+      if (day > today) {
+        cells.push('<span class="profile-calendar-future" aria-hidden="true"></span>')
+        continue
+      }
+      const { posts = 0, comments = 0 } = counts.get(day) || {}
+      const count = posts + comments
+      const label = `${getDate.format(date)} · ${posts} ${posts === 1 ? 'post' : 'posts'}, ${comments} ${comments === 1 ? 'comment' : 'comments'}`
+      total += count
+      active += Number(count > 0)
+      cells.push(`<button type="button" class="profile-day" tabindex="-1" data-level="${Math.min(count, 4)}" aria-label="${safe(label)}" title="${safe(label)}"></button>`)
+    }
+    summary.textContent = `${total} ${total === 1 ? 'contribution' : 'contributions'} · ${active} active ${active === 1 ? 'day' : 'days'}`
+    const monthHeaders = new Map(months.map(item => [item.column, item.label]))
+    const weekCount = Math.ceil(cells.length / 7)
+    display.innerHTML = `<div class="profile-calendar-scroll"><div class="profile-calendar-chart ${fullYear ? 'profile-calendar-year' : ''}">
+      <div class="profile-calendar-months" aria-hidden="true">${Array.from({length:weekCount}, (_, index) =>
+        `<span>${safe(monthHeaders.get(index + 1))}</span>`).join('')}</div>
+      <div class="profile-calendar-weekdays" aria-hidden="true"><span>Mon</span><span>Wed</span><span>Fri</span><span>Sun</span></div>
+      <div class="profile-calendar-grid" role="group" aria-label="Activity by day">${cells.join('')}</div></div></div>
+      <div class="profile-calendar-footer"><p class="profile-calendar-detail muted" aria-live="polite">No days in this period yet.</p>
+      <div class="profile-calendar-key" aria-label="Activity scale from less to more">Less ${[0,1,2,3,4].map(level => `<i data-level="${level}"></i>`).join('')} More</div></div>`
+    display.removeAttribute('aria-busy')
+    const buttons = [...display.querySelectorAll('.profile-day')]
+    if (buttons.length) details(buttons.at(-1))
+    display.querySelector('.profile-calendar-grid').addEventListener('focusin', event => {
+      if (event.target.matches('.profile-day')) details(event.target)
+    })
+    display.querySelector('.profile-calendar-grid').addEventListener('keydown', event => {
+      const delta = { ArrowUp:-1, ArrowDown:1, ArrowLeft:-7, ArrowRight:7 }[event.key]
+      if (!delta || !event.target.matches('.profile-day')) return
+      event.preventDefault()
+      buttons[Math.max(0, Math.min(buttons.length - 1, buttons.indexOf(event.target) + delta))]?.focus()
+    })
+  }
+  panel.addEventListener('change', render)
+  render()
+}
+
+async function studentProfile() {
+  const id = params.get('id') || session.profile.id
+  const own = id === session.profile.id
+  const [{ student }, { connections }] = await Promise.all([api('people/' + part(id)), api('connections')])
+  const relation = connections.find(connection => connection.id === student.id)
+  const topics = profileTopics(student)
+  const links = [['github','GitHub'],['linkedin','LinkedIn'],['portfolio','Portfolio']].filter(([key]) => student[key])
+  show(`<div class="student-profile"><header class="profile-header">
+    <div class="profile-cover">${student.cover ? `<img src="${safe(student.cover)}" alt="">` : ''}</div>
+    <div class="profile-identity">${avatar(student)}<div class="profile-name"><h1>${safe(student.name)}</h1>
+      <p>${[student.college, student.branch, student.year].map(safe).join(' · ')}</p>
+      ${student.availability ? `<span class="badge">${safe(student.availability)}</span>` : ''}</div>
+      <div class="actions">${own ? `<a class="button primary" href="/?page=edit">${profileIcon('edit')} Edit profile</a>` : connectionActions(student, relation)}
+      ${!own && relation?.status === 'accepted' ? `<a class="button" href="/?page=messages&id=${part(student.id)}">Message</a>` : ''}</div>
+    </div>
+    ${links.length ? `<div class="profile-links actions">${links.map(([key,label]) => `<a class="button" href="${safe(student[key])}" target="_blank" rel="noopener noreferrer">${profileIcon(key)} ${label} ${profileIcon('external')}</a>`).join('')}</div>` : ''}
+    </header>
+    <div class="profile-content">
+      <section class="panel profile-activity" id="profile-activity"><div class="heading"><div><h2>${profileIcon('calendar')} Activity calendar</h2>
+        <p class="muted">Posts and comments shared with all members · UTC</p></div>
+        <div class="actions profile-calendar-controls"><label>Period<select name="activity-month"></select></label>
+          <label>Year<select name="activity-year"></select></label></div></div>
+        <p class="profile-activity-summary muted" role="status"></p><div class="profile-calendar-result"></div></section>
+      <div class="profile-columns">
+        <div class="stack"><section class="panel"><h2>About</h2><p class="preserve">${safe(student.bio || 'No bio added yet.')}</p></section>
+          ${[['experience','Project experience'],['achievements','Achievements']].filter(([key]) => student[key]).map(([key,label]) =>
+            `<section class="panel"><h2>${label}</h2><p class="preserve">${safe(student[key])}</p></section>`).join('')}</div>
+        <section class="panel profile-topics"><h2>Skills &amp; interests</h2>
+          ${topics.size ? [...topics].map(([label, tags]) => `<div><h3>${safe(label)}</h3><div class="chips">${tags.map(tag => `<span class="badge">${safe(tag)}</span>`).join('')}</div></div>`).join('') :
+          '<p class="muted">No skills or interests added yet.</p>'}</section>
+      </div>
+    </div></div>`)
+  profileCalendar(student.id)
+}
+async function network() {
+  const { connections } = await api('connections')
+  const groups = [
+    ['Incoming requests', item => item.status === 'pending' && item.sender !== session.profile.id],
+    ['Sent requests', item => item.status === 'pending' && item.sender === session.profile.id],
+    ['My connections', item => item.status === 'accepted'],
+  ]
+  show(`<section class="hero"><h1>My network</h1><p>Manage your requests and keep track of your student connections.</p></section>
+    <div class="stack">${groups.map(([title, filter]) => {
+      const list = connections.filter(filter)
+      return `<section class="panel stack"><h2>${title}</h2>${list.length ? list.map(student => `<div class="heading"><div>
+        <a href="/?page=profile&id=${part(student.id)}"><strong>${safe(student.name)}</strong></a><p class="muted">${safe(student.college)}</p></div>
+        <div class="actions">${connectionActions(student, student)}</div></div>`).join('') : '<p class="muted">Nothing here yet.</p>'}</section>`
+    }).join('')}</div>`)
+}
+
+app.addEventListener('click', async event => {
+  const button = event.target.closest('[data-action]')
+  if (!button || button.disabled) return
+  const { action, id } = button.dataset
+  button.disabled = true
+  try {
+    if (action === 'compose') await compose()
+    if (action === 'comments') await comments(id)
+    if (['edit-post', 'delete-post'].includes(action)) managePost(action, button, id)
+    if (['like', 'save'].includes(action)) {
+      await api(`posts/${part(id)}/${action}`, button.getAttribute('aria-pressed') === 'true' ? 'DELETE' : 'PUT')
+      await feed()
+      app.querySelector(`[data-action="${action}"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true })
+    }
+    if (['request', 'accepted', 'declined'].includes(action)) {
+      await api('connections/' + part(id), 'POST', { decision: action })
+      await (page === 'network' ? network() : studentProfile())
+      notify({request:'Connection request sent.',accepted:'Connection accepted.',declined:'Connection declined.'}[action])
+    }
+  } catch (error) { notify(error.message) }
+  finally { button.disabled = false }
+})
+
+try {
+  session = await api('session')
+  if (!session.signedIn) {
+    nav.innerHTML = `<a href="${signIn}" target="_top">Sign in</a>`
+    app.classList.add('welcome')
+    show(`<section class="landing">
+      <div class="landing-copy"><p class="eyebrow">Open to students from any college</p>
+      <h1>Find your next <em>collaborator.</em></h1>
+      <p class="landing-intro">Meet students by skill and interest. Share projects, find teammates, and keep in touch as you build.</p>
+      <a class="button primary" href="/account/sign-up">Create a student account</a></div>
+      <aside class="landing-art" aria-label="Ways to meet collaborators">
+        <div class="welcome-illustration" aria-hidden="true"><span class="art-core">✳</span><div data-scene></div></div>
+        <div class="welcome-tools">
+          <div><strong>Discover students</strong><p>Browse profiles by technical skills, interests, and availability.</p></div>
+          <div><strong>Find a team</strong><p>Browse “Looking for team” posts in the community feed.</p></div>
+          <div><strong>Invite someone to connect</strong><p>Send a request from their student profile.</p></div>
+        </div>
+      </aside>
+    </section>`)
+    motion.then(module => module?.mountScene(app.querySelector('[data-scene]')))
+  } else {
+    realtime = session.profile && session.realtime
+      ? import('/vendor/socket.io.js').then(({ io }) => io(session.socketOrigin || undefined, {
+          transports: ['websocket'],
+          auth: callback => api('socket-ticket').then(callback).catch(() => callback({})),
+        })).catch(() => null)
+      : Promise.resolve(null)
+    if (session.profile) {
+      if (page === 'messages' || (page === 'team' && params.has('view'))) document.body.classList.add('app-opening-chat')
+      document.body.classList.add('workspace')
+      workspaceNavigation()
+      const updateCounts = async () => {
+        try {
+          const [{ unread }, { contacts, teams }] = await Promise.all([api('notifications'), api('messages')])
+          const messages = [...contacts, ...teams].reduce((total, thread) => total + thread.unread, 0)
+          for (const [key, count] of [['notifications', unread], ['messages', messages]]) {
+            const badge = document.querySelector('#' + key + '-count')
+            badge.textContent = count > 99 ? '99+' : count
+            badge.hidden = !count
+          }
+        } catch (error) { console.warn('Workspace counts unavailable.', error) }
+      }
+      updateCounts()
+      realtime.then(socket => {
+        socket?.on('workspace-update', type => {
+          updateCounts()
+          if (type === 'notification-digest') notify('Your daily summary is ready. Open Updates to see unread activity.')
+        })
+        socket?.on('connect', updateCounts)
+      })
+    }
+    nav.innerHTML =
+      `${session.platformOperator ? `<a href="/?page=operations" ${page === 'operations' ? 'aria-current="page"' : ''}>Background jobs</a>` : ''}
+      <a href="/?page=ai-settings" ${page === 'ai-settings' ? 'aria-current="page"' : ''}>AI settings</a><a href="${signOut}" target="_top">Sign out</a>`
+    showPageSkeleton()
+    document.body.classList.remove('app-starting')
+    if (page === 'operations') await operations()
+    else if (page === 'ai-settings') await aiSettings()
+    else if (!session.profile || page === 'edit') editProfile(session.profile)
+    else if (page === 'profile') await studentProfile()
+    else if (page === 'people') await people()
+    else if (page === 'network') await network()
+    else if (page === 'campuses') {
+      const { campuses } = await import('/campuses-client.js')
+      await campuses({app,params,show,api,safe,part,submit,openDialog,modal,notify})
+    }
+    else if (page === 'growth') {
+      const { growth } = await import('/growth-client.js')
+      await growth({app,params,show,api,safe,part,submit,openDialog,modal,notify})
+    }
+    else if (page === 'opportunities') {
+      const { opportunities } = await import('/opportunities-client.js')
+      await opportunities({app,params,show,api,safe,part,submit,openDialog,modal,notify,upload})
+    }
+    else if (['hackathons','projects','workspaces','team','messages','matching','notifications'].includes(page)) {
+      const { collaboration } = await import('/collaboration-client.js')
+      await collaboration({ app, params, page, show, api, safe, part, submit, openDialog, modal, notify, realtime })
+    }
+    else await feed()
+  }
+} catch (error) { show(empty(error.message || 'Campus Commons could not load. Reload to try again.')) }

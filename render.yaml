@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: campus-commons
+    runtime: node
+    plan: free
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --prefix frontend && npm run build --prefix frontend && npm ci --prefix backend --omit=dev
+    startCommand: npm start --prefix backend
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 24.11.1
+      - key: DATABASE_URL
+        sync: false
+      - key: PUBLIC_SIGNUP
+        value: "false"

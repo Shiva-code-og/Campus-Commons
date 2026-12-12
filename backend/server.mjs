@@ -1,0 +1,296 @@
+import { createServer } from 'node:http'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { Readable } from 'node:stream'
+import { campusRealtime } from './realtime.mjs'
+import { createAdapter } from '@socket.io/redis-adapter'
+import { profileCache, redisConnection, redisHealth, realtimePresence, writeRateLimit } from './redis.mjs'
+import { backgroundQueue } from './background-worker.mjs'
+import { outboxChannel } from './message-outbox.mjs'
+import { deliverDigests, deliverInstant } from './notification-delivery.mjs'
+import { dashboardPath, queueDashboard } from './queue-dashboard.mjs'
+import { workspaceStorage } from './workspace-files.mjs'
+import { connectDatabase } from './database.mjs'
+import { accounts } from './accounts.mjs'
+import { createAiSettings } from './ai-settings.mjs'
+import { aiDrafts } from './ai-drafts.mjs'
+import { api } from './worker.js'
+import { scheduleOpportunityIngestion } from './opportunity-ingestion.mjs'
+import { maintainOpportunityAlerts } from './opportunities.js'
+
+const hosted = Boolean(process.env.RENDER_EXTERNAL_URL || process.env.BACKEND_ORIGIN)
+const port = Number(process.env.PORT || 4173)
+const host = hosted ? '0.0.0.0' : process.env.HOST || '127.0.0.1'
+const revision = process.env.RENDER_GIT_COMMIT
+const origin = hosted ? httpsOrigin(process.env.RENDER_EXTERNAL_URL || process.env.BACKEND_ORIGIN) : `http://127.0.0.1:${port}`
+const origins = new Set([origin])
+if (hosted && process.env.APP_ORIGIN) origins.add(httpsOrigin(process.env.APP_ORIGIN))
+function httpsOrigin(value) {
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('Expected a public HTTPS origin without a path.')
+  }
+  return url.origin
+}
+const DB = await connectDatabase(process.env.DATABASE_URL)
+const storage = workspaceStorage(process.env)
+const { REDIS_URL, REALTIME_TICKET_SECRET } = process.env
+if (REALTIME_TICKET_SECRET && (!REDIS_URL || REALTIME_TICKET_SECRET.length < 32)) {
+  throw new Error('Distributed realtime requires REDIS_URL and a shared ticket secret of at least 32 characters.')
+}
+const redis = REDIS_URL ? redisConnection(REDIS_URL) : null
+const presence = redis ? realtimePresence(redis) : null
+const profiles = redis ? profileCache(redis) : null
+const jobs = redis ? backgroundQueue(redis, process.env) : null
+jobs?.on('error', () => {})
+const dashboard = jobs ? queueDashboard(jobs) : null
+const isOperator = student => Boolean(student) &&
+  String(process.env.PLATFORM_ADMIN_IDS || '').split(',').some(id => id.trim() === student)
+const account = accounts(DB)
+const aiSettings = createAiSettings(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')
+const drafts = aiDrafts()
+const contentTypes = new Map([
+  ['/', 'text/html'], ['/styles.css', 'text/css'],
+  ['/vendor/inter-latin.woff2', 'font/woff2'],
+  ['/vendor/manrope-latin.woff2', 'font/woff2'],
+  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'campuses-client.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js',
+    'vendor/three.module.js', 'vendor/three.core.js'].map(file => ['/' + file, 'text/javascript']),
+])
+const staticAssets = new Map()
+for (const [path, type] of contentTypes) {
+  const file = new URL('../frontend/dist' + (path === '/' ? '/index.html' : path), import.meta.url)
+  staticAssets.set(path, [await readFile(file), type])
+}
+let stopping = false
+const metricsToken = process.env.METRICS_TOKEN
+const durationBuckets = [.05,.1,.25,.5,1,2,5,10]
+const durations = durationBuckets.map(() => 0)
+const requests = new Map()
+let requestsTotal = 0
+let durationTotal = 0
+
+function reportMetrics(header) {
+  const supplied = createHash('sha256').update(header || '').digest()
+  const expected = createHash('sha256').update('Bearer ' + (metricsToken || '')).digest()
+  if (!metricsToken || !timingSafeEqual(supplied, expected)) return new Response('Not found', { status: 404 })
+  const lines = [
+    '# TYPE campus_http_requests_total counter',
+    ...[...requests].map(([status, count]) => `campus_http_requests_total{status_class="${status}"} ${count}`),
+    '# TYPE campus_http_request_duration_seconds histogram',
+    ...durationBuckets.map((bound, index) => `campus_http_request_duration_seconds_bucket{le="${bound}"} ${durations[index]}`),
+    `campus_http_request_duration_seconds_bucket{le="+Inf"} ${requestsTotal}`,
+    `campus_http_request_duration_seconds_count ${requestsTotal}`,
+    `campus_http_request_duration_seconds_sum ${durationTotal}`,
+  ]
+  return new Response(lines.join('\n') + '\n', { headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' } })
+}
+async function handle(req) {
+  if (!req.url.startsWith('/') || req.url.startsWith('//')) return new Response('Bad request', { status: 400 })
+  const requestOrigin = req.headers.origin
+  if (!['GET', 'HEAD'].includes(req.method) && !origins.has(requestOrigin)) return new Response('Forbidden', { status: 403 })
+  const url = new URL((origins.has(requestOrigin) ? requestOrigin : origin) + req.url)
+  if (url.pathname === '/metrics' && req.method === 'GET') return reportMetrics(req.headers.authorization)
+  if (url.pathname === '/healthz') {
+    if (stopping) return Response.json({ ok: false }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+    try {
+      await DB.prepare('SELECT 1 AS ok').bind().first()
+      return Response.json({ ok: true, redis: await redisHealth(redis), revision }, { headers: { 'Cache-Control': 'no-store' } })
+    } catch {
+      return Response.json({ ok: false }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+    }
+  }
+  if (staticAssets.has(url.pathname) && ['GET', 'HEAD'].includes(req.method)) {
+    const [content, type] = staticAssets.get(url.pathname)
+    return new Response(content, { headers: {
+      'Content-Type': type === 'font/woff2' ? type : type + '; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; connect-src 'self'" +
+        (hosted ? ' ' + origin.replace(/^https:/, 'wss:') : ' ' + origin.replace(/^http:/, 'ws:')),
+    } })
+  }
+  const headers = new Headers(req.headers)
+  headers.delete('x-campus-account-id')
+  const student = await account.identity(headers.get('cookie'))
+  if (student) headers.set('x-campus-account-id', student)
+  const options = { method: req.method, headers }
+  if (!['GET', 'HEAD'].includes(req.method)) Object.assign(options, { body: Readable.toWeb(req), duplex: 'half' })
+  const { MATCHING_SERVICE_URL, MATCHING_SERVICE_TOKEN } = process.env
+  const fingerprint = student ? account.sessionFingerprint(headers.get('cookie')) : null
+  const personalAi = fingerprint ? aiSettings.forSession(fingerprint, student) : null
+  const personalDrafts = fingerprint ? drafts.forSession(fingerprint, student) : null
+  const request = new Request(url, options)
+  if (url.pathname.startsWith('/account/')) {
+    if (url.pathname === '/account/sign-up' && process.env.PUBLIC_SIGNUP === 'false') {
+      return new Response('New sign-ups are paused for this pilot.', { status: 403, headers: { 'Cache-Control': 'no-store' } })
+    }
+    const ip = hosted ? String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim() : req.socket.remoteAddress
+    const response = await account.handle(request, url.pathname.slice('/account/'.length), ip || req.socket.remoteAddress)
+    if (student && url.pathname === '/account/sign-out' && response.status === 303) {
+      personalAi.clear()
+      personalDrafts.clear()
+      realtime.disconnectSession(fingerprint)
+    }
+    if (url.pathname === '/account/recover' && req.method === 'POST' && response.status === 200) {
+      const recovered = await account.identity(response.headers.get('set-cookie'))
+      if (recovered) {
+        aiSettings.clearStudent(recovered)
+        drafts.clearStudent(recovered)
+        realtime.disconnectStudent(recovered)
+      }
+    }
+    return response
+  }
+  if (url.pathname === '/api/socket-ticket' && req.method === 'GET') {
+    const profile = student && await DB.prepare('SELECT id FROM profiles WHERE id=?').bind(student).first()
+    if (!profile) return new Response('Sign in to the workspace.', { status: 401 })
+    return Response.json({ ticket: realtime.ticket(fingerprint) }, { headers: { 'Cache-Control': 'no-store' } })
+  }
+  if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 })
+  if (url.pathname === '/api/operations/jobs' && req.method === 'GET') {
+    const headers = { 'Cache-Control': 'no-store' }
+    if (!student) return Response.json({ error: 'Sign in to continue.' }, { status: 401, headers })
+    if (!isOperator(student)) {
+      return Response.json({ error: 'Platform operator access required.' }, { status: 403, headers })
+    }
+    const status = await redisHealth(redis)
+    if (status !== 'ready') return Response.json({ redis: status }, { headers, status: status === 'disabled' ? 200 : 503 })
+    try {
+      const counts = await jobs.getJobCounts('waiting', 'active', 'delayed', 'completed', 'failed')
+      return Response.json({ redis: status, counts }, { headers })
+    } catch {
+      return Response.json({ redis: 'unavailable' }, { status: 503, headers })
+    }
+  }
+  const retryAfter = student && await writeRateLimit(redis, student, url.pathname, req.method)
+  if (retryAfter) return Response.json({ error: 'Too many requests. Try again shortly.' }, {
+    status: 429, headers: { 'Retry-After': String(retryAfter), 'Cache-Control': 'no-store' },
+  })
+  return api(request, DB, {
+    ...personalAi?.environment(), AI_SETTINGS: personalAi, AI_DRAFTS: personalDrafts, MATCHING_SERVICE_URL, MATCHING_SERVICE_TOKEN,
+    OPPORTUNITY_ADMIN_IDS: process.env.OPPORTUNITY_ADMIN_IDS,
+    COMMUNITY_ADMIN_IDS: process.env.COMMUNITY_ADMIN_IDS,
+    PLATFORM_ADMIN_IDS: process.env.PLATFORM_ADMIN_IDS,
+    WORKSPACE_STORAGE: storage,
+    LOCAL_REALTIME: true,
+    SOCKET_ORIGIN: hosted ? origin : '',
+    emitUpdate: (students, type) => {
+      if (type === 'notifications') deliverInstant(DB, students, realtime.emitUpdate).catch(() => console.warn('Notification dispatch deferred.'))
+      else realtime.emitUpdate(students, type)
+    },
+    emitTyping: redis ? realtime.emitTyping : undefined,
+    studentOnline: presence?.online,
+    profiles,
+    enqueueProfileIndex: jobs ? (student, details) => jobs.add('profile-index', { student }, {
+      jobId: 'profile-' + createHash('sha256').update(JSON.stringify([student, details])).digest('hex'),
+      attempts: 3, backoff: { type: 'exponential', delay: 20_000 },
+      removeOnComplete: { age: 60, count: 100 }, removeOnFail: { age: 604800, count: 250 },
+    }) : undefined,
+    messageOutbox: Boolean(REDIS_URL),
+  })
+}
+const server = createServer(async (req, res) => {
+  const requestId = randomUUID()
+  const started = performance.now()
+  res.setHeader('X-Request-Id', requestId)
+  res.once('finish', () => {
+    const seconds = (performance.now() - started) / 1000
+    const status = Math.floor(res.statusCode / 100) + 'xx'
+    requests.set(status, (requests.get(status) || 0) + 1)
+    requestsTotal++
+    durationTotal += seconds
+    durationBuckets.forEach((bound, index) => { if (seconds <= bound) durations[index]++ })
+    if (res.statusCode >= 500) console.warn(JSON.stringify({ event: 'http_error', requestId, status: res.statusCode, durationMs: Math.round(seconds * 1000) }))
+  })
+  try {
+    const path = req.url?.split('?')[0]
+    if (path === dashboardPath || path?.startsWith(dashboardPath + '/')) {
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'")
+      const student = await account.identity(req.headers.cookie)
+      if (!student || !isOperator(student)) {
+        res.writeHead(student ? 403 : 401).end('Platform operator access required.')
+        return
+      }
+      if (!['GET', 'HEAD'].includes(req.method)) {
+        res.writeHead(405, { Allow: 'GET, HEAD' }).end('Read-only dashboard.')
+        return
+      }
+      if (!dashboard) {
+        res.writeHead(503).end('Queue monitoring requires Redis.')
+        return
+      }
+      dashboard(req, res)
+      return
+    }
+    const response = await handle(req)
+    res.writeHead(response.status, Object.fromEntries(response.headers))
+    if (response.body && req.method !== 'HEAD') Readable.fromWeb(response.body).on('error', () => res.destroy()).pipe(res)
+    else res.end()
+  } catch (error) {
+    console.error(JSON.stringify({ event: 'request_failed', requestId, error: error.name }))
+    if (!res.headersSent) res.writeHead(500, { 'Cache-Control': 'no-store' })
+    res.end('Campus Commons could not complete this request.')
+  }
+})
+const pub = REALTIME_TICKET_SECRET ? redisConnection(REDIS_URL, { worker: true }) : null
+const sub = REALTIME_TICKET_SECRET ? redisConnection(REDIS_URL, { worker: true }) : null
+const realtime = campusRealtime(server, {
+  origins,
+  account,
+  hasProfile: id => DB.prepare('SELECT id FROM profiles WHERE id=?').bind(id).first(),
+  adapter: pub && createAdapter(pub, sub),
+  ticketSecret: REALTIME_TICKET_SECRET,
+  presence,
+})
+const outboxSubscriber = REDIS_URL ? redisConnection(REDIS_URL, { worker: true }) : null
+if (outboxSubscriber) {
+  const channel = outboxChannel(process.env.REDIS_QUEUE_PREFIX)
+  outboxSubscriber.on('message', (received, value) => {
+    if (received !== channel) return
+    try {
+      const { recipients, type } = JSON.parse(value)
+      if (['messages', 'notification-digest'].includes(type) && Array.isArray(recipients) && recipients.every(id => typeof id === 'string')) {
+        realtime.emitLocalUpdate(recipients, type)
+      }
+    } catch {
+      console.warn('Invalid message outbox event.')
+    }
+  })
+  outboxSubscriber.subscribe(channel).catch(() => console.warn('Message outbox subscription interrupted.'))
+}
+let stopImports
+let alertsTimer
+server.listen(port, host, () => {
+  console.log(`Campus Commons: ${origin}`)
+  if (!REDIS_URL) {
+    stopImports = scheduleOpportunityIngestion(DB,process.env)
+    const refreshAlerts = () => Promise.all([maintainOpportunityAlerts(DB), deliverDigests(DB, realtime.emitUpdate)])
+      .catch(() => console.error('Scheduled alerts could not be refreshed.'))
+    refreshAlerts()
+    alertsTimer = setInterval(refreshAlerts,15 * 60 * 1000).unref()
+  }
+})
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => {
+  if (stopping) return
+  stopping = true
+  const deadline = setTimeout(() => process.exit(1), 25_000).unref()
+  stopImports?.()
+  clearInterval(alertsTimer)
+  try {
+    await realtime.close()
+    await jobs?.close()
+    await DB.close()
+  } catch (error) {
+    console.error('Server shutdown failed:', error.name)
+    process.exitCode = 1
+  } finally {
+    aiSettings.close()
+    outboxSubscriber?.disconnect()
+    pub?.disconnect()
+    sub?.disconnect()
+    redis?.disconnect()
+    clearTimeout(deadline)
+  }
+})

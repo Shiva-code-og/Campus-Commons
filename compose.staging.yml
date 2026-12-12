@@ -1,0 +1,27 @@
+services:
+  web:
+    build:
+      context: .
+      target: runtime
+    env_file: .env.staging
+    ports:
+      - "127.0.0.1:4173:4173"
+    init: true
+    stop_grace_period: 35s
+  worker:
+    profiles: ["jobs"]
+    build:
+      context: .
+      target: worker
+    env_file: .env.staging
+    init: true
+    stop_grace_period: 65s
+  redis:
+    profiles: ["jobs"]
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - staging-redis:/data
+
+volumes:
+  staging-redis:

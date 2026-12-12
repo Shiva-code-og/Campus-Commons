@@ -1,0 +1,699 @@
+let activeView
+let navigationInstalled = false
+
+export async function collaboration(context) {
+  const { app, params, page, show, safe, part, submit, openDialog, modal, notify, realtime } = context
+  activeView?.abort()
+  const controller = new AbortController()
+  activeView = controller
+  const { signal } = controller
+  const api = async (...args) => {
+    signal.throwIfAborted()
+    const response = await context.api(...args)
+    signal.throwIfAborted()
+    return response
+  }
+  const id = params.get('id') || ''
+  const url = (page, id = '') => `/?page=${page}${id ? '&id=' + part(id) : ''}`
+  const teamURL = id => url('team', id)
+  const error = '<p class="error" role="alert"></p>'
+  const title = (heading, intro) => `<section class="hero"><h1>${safe(heading)}</h1><p>${safe(intro)}</p></section>`
+  const text = (name, label, limit, required = false, initial = '') =>
+    `<label>${label}<input name="${name}" maxlength="${limit}" value="${safe(initial)}" ${required ? 'required' : ''}></label>`
+  const area = (name, label, limit, required = false, initial = '') =>
+    `<label>${label}<textarea name="${name}" maxlength="${limit}" ${required ? 'required' : ''}>${safe(initial)}</textarea></label>`
+  const button = label => `<div><button class="primary">${label}</button></div>`
+  const data = form => Object.fromEntries(form)
+  const link = (href, label) => `<a class="button" href="${safe(href)}">${safe(label)}</a>`
+  const reload = () => location.reload()
+  const empty = message => `<p class="muted">${safe(message)}</p>`
+  const workspaceChat = (workspace, channel = '') => url('messages', workspace) + '&kind=team' + (channel ? '&channel=' + part(channel) : '')
+  const initials = name => name.trim().split(/\s+/u).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
+  const iconPaths = {
+    home: 'M3 10l9-7 9 7v10H3z M9 20v-6h6v6',
+    grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+    projects: 'M3 7h6l2 2h10v10H3z',
+    add: 'M12 5v14M5 12h14',
+    forward: 'M5 12h14m-6-6 6 6-6 6',
+    messages: 'M4 5h16v12H9l-5 4z',
+    chat: 'M9 3L6 21 M18 3l-3 18 M4 9h17 M3 15h17',
+    lock: 'M6 10h12v10H6z M8 10V7a4 4 0 0 1 8 0v3',
+    announcement: 'M3 10v4h5l8 4V6l-8 4z M8 14l2 6 M20 9v6',
+    overview: 'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
+    tasks: 'M4 5h16v15H4z M8 12l3 3 5-6',
+    members: 'M3 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2 M21 20v-2a5 5 0 0 0-3-4.6 M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M17 4a3 3 0 0 1 0 6',
+    meeting: 'M3 6h12v12H3z M15 10l6-4v12l-6-4',
+    meetings: 'M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5',
+    files: 'M3 7h6l2 2h10v10H3z',
+    menu: 'M4 6h16 M4 12h16 M4 18h16',
+    send: 'M3 11l18-7-7 17-3-7z M11 14l5-5',
+  }
+  const icon = name => `<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${iconPaths[name]}"/></svg>`
+  const workspaceViews = { chat: 'General chat', overview: 'Overview', tasks: 'Tasks', members: 'Members', files: 'Files', meetings: 'Meetings' }
+
+  function workspaceShell(team, workspaces, view, content, conversations = '', heading = '', channels = {}) {
+    const label = heading || workspaceViews[view] || 'Direct messages'
+    const workspaceUrl = section => section === 'chat' ? workspaceChat(team.id) : teamURL(team.id) + '&view=' + section
+    const mobileMenuOpen = view === 'direct' && !params.has('id')
+    document.body.classList.add('community-mode')
+    show(`<div class="community-shell${mobileMenuOpen ? ' sections-open' : ''}" data-view="${view}">
+      <nav class="community-switcher" aria-label="Switch workspace">
+        <a class="community-home" href="/" aria-label="Campus Commons home" title="Campus Commons home">${icon('home')}</a>
+        <a data-community-route href="/?page=messages" aria-label="Direct messages" title="Direct messages" ${!team ? 'aria-current="true"' : ''}>${icon('messages')}</a>
+        <div class="community-rail-divider" aria-hidden="true"></div>
+        ${workspaces.map(space => `<a data-community-route href="${workspaceChat(space.id)}" aria-label="${safe(space.title)}${space.unread ? `, ${space.unread} unread` : ''}" title="${safe(space.title)}"
+          ${space.id === team?.id ? 'aria-current="true"' : ''}>${safe(initials(space.title))}${space.unread && !(view === 'chat' && space.id === team?.id) ? '<span class="community-unread" aria-hidden="true"></span>' : ''}</a>`).join('')}
+        <a href="/?page=workspaces" aria-label="All workspaces" title="All workspaces">${icon('grid')}</a>
+      </nav>
+      <aside class="community-sidebar" id="community-sidebar">
+        ${team ? `<div class="community-banner"><span class="community-emblem" aria-hidden="true">${safe(initials(team.title))}</span>
+          <div><strong>${safe(team.title)}</strong><span>Invite-only workspace</span></div></div>
+        <nav class="community-sections" aria-label="Workspace sections">
+          <div class="community-channel-heading"><p>Channels</p>
+            ${channels.owner ? `<button type="button" id="create-channel" aria-label="Create channel" title="Create channel">${icon('add')}</button>` : ''}</div>
+          <a data-community-route href="${workspaceUrl('chat')}" ${view === 'chat' && !params.has('channel') ? 'aria-current="page"' : ''}>${icon('chat')} General chat</a>
+          ${(channels.channels || []).map(channel => `<a data-community-route href="${workspaceChat(team.id, channel.id)}"
+            ${view === 'chat' && channel.id === params.get('channel') ? 'aria-current="page"' : ''}>
+            ${icon({private:'lock',announcement:'announcement',resource:'projects'}[channel.kind] || 'chat')}
+            <span>${safe(channel.name)}</span>${channel.unread && channel.id !== params.get('channel') ? `<small>${safe(channel.unread)}</small>` : ''}</a>`).join('')}
+          <p>Workspace</p>
+          ${['overview','tasks','members','files','meetings'].map(section => `<a data-community-route href="${workspaceUrl(section)}" ${view === section ? 'aria-current="page"' : ''}>
+            ${icon(section)} ${workspaceViews[section]}</a>`).join('')}
+        </nav>` : `<div class="community-banner"><span class="community-emblem">${icon('messages')}</span><strong>Direct messages</strong></div>${conversations}`}
+      </aside>
+      <section class="community-main" aria-labelledby="community-title">
+        <header class="community-toolbar">
+          <button type="button" id="community-menu" aria-label="Toggle sidebar" aria-controls="community-sidebar" aria-expanded="${Boolean(mobileMenuOpen)}">${icon('menu')}</button>
+          <h1 id="community-title" tabindex="-1">${icon(view === 'direct' ? 'messages' : view)} ${safe(label)}</h1>
+          ${channels.owner && channels.selected?.kind === 'private' ? '<button type="button" id="channel-access">Channel access</button>' : ''}
+          ${team?.meeting_url ? `<a class="button" href="${safe(team.meeting_url)}" target="_blank" rel="noopener noreferrer">${icon('meeting')} Join meeting</a>` : ''}
+        </header>
+        ${content}
+      </section>
+    </div>`)
+    const shell = app.querySelector('.community-shell')
+    const menu = app.querySelector('#community-menu')
+    menu.addEventListener('click', () => menu.setAttribute('aria-expanded', shell.classList.toggle('sections-open')))
+    shell.querySelector('#create-channel')?.addEventListener('click', () => dialog('Create channel',
+      text('name', 'Channel name', 40, true) + `<label>Channel type<select name="kind">
+      <option value="text">Text</option><option value="resource">Resources</option>
+      <option value="announcement">Announcements</option><option value="private">Private</option></select></label>`,
+    'Create channel', async fields => {
+      const result = await api('teams/' + part(team.id) + '/channels', 'POST', fields)
+      location.assign(workspaceChat(team.id, result.id))
+    }))
+    shell.querySelector('#channel-access')?.addEventListener('click', async () => {
+      try {
+        const path = 'teams/' + part(team.id) + '/channels/' + part(channels.selected.id)
+        const { members } = await api(path)
+        const granted = new Set(members.map(member => member.student))
+        const choices = channels.members.filter(member => member.id !== team.owner)
+        if (!choices.length) { notify('Invite someone to the workspace first.'); return }
+        dialog('Private channel access', `<label>Workspace member<select name="student">${choices.map(member =>
+          `<option value="${safe(member.id)}">${safe(member.name)} · ${granted.has(member.id) ? 'Has access' : 'No access'}</option>`).join('')}</select></label>
+          <label>Action<select name="access"><option value="grant">Grant access</option><option value="remove">Remove access</option></select></label>`,
+        'Update access', async fields => {
+          await api(path, 'PUT', { student: fields.student, enabled: fields.access === 'grant' })
+          modal.close()
+          notify('Channel access updated.')
+        })
+      } catch (problem) { notify(problem.message) }
+    })
+    installCommunityNavigation()
+  }
+
+  function installCommunityNavigation() {
+    if (navigationInstalled) return
+    navigationInstalled = true
+    let navigationVersion = 0
+    async function navigate(destination, push) {
+      const next = new URL(destination, location.href)
+      const nextPage = next.searchParams.get('page')
+      if (!['messages', 'team'].includes(nextPage)) {
+        location.reload()
+        return
+      }
+      if (push && next.href === location.href && !app.querySelector('.community-route-loading')) return
+      const version = ++navigationVersion
+      const current = app.querySelector('.community-main')
+      if (current && !current.querySelector('.community-route-loading')) {
+        current.classList.add('community-route-pending')
+        current.setAttribute('aria-busy', 'true')
+        current.insertAdjacentHTML('beforeend', '<div class="community-route-loading" role="status"><span class="loading-spinner" aria-hidden="true"></span>Loading conversation…</div>')
+      }
+      const previous = activeView
+      try {
+        if (push && next.href !== location.href) window.history.pushState(null, '', next)
+        await collaboration({ ...context, page: nextPage, params: next.searchParams })
+        if (activeView !== previous && location.href === next.href) app.querySelector('#community-title')?.focus({ preventScroll: true })
+      } catch (error) {
+        if (error.name !== 'AbortError') notify(error.message)
+      } finally {
+        if (version === navigationVersion) {
+          current?.classList.remove('community-route-pending')
+          current?.removeAttribute('aria-busy')
+          current?.querySelector('.community-route-loading')?.remove()
+        }
+      }
+    }
+    app.addEventListener('click', event => {
+      const target = event.target.closest('a[data-community-route]')
+      if (!target || event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      navigate(target.href, true)
+    })
+    addEventListener('popstate', () => navigate(location.href, false))
+  }
+
+  if (page === 'notifications') {
+    const descriptions = {
+      team_invite: 'You were invited to join',
+      team_join: 'New join request for',
+      team_accepted: 'Membership approved for',
+      team_declined: 'Request declined for',
+      team_removed: 'Membership ended for',
+      connection_request: 'Connection request from',
+      connection_accepted: 'Connection accepted by',
+    }
+    async function refreshUpdates() {
+      const { notifications, unread } = await api('notifications')
+      show(`${title('Updates', 'Team and connection activity.')}<section class="panel stack">
+        <div class="actions"><button id="notification-settings" type="button">Delivery preferences</button>
+        ${unread ? '<button id="mark-updates" type="button">Mark all as read</button>' : ''}</div>
+        ${notifications.map(item => `<article class="heading">
+          <div><h2>${safe(descriptions[item.kind])} ${safe(item.label || 'a workspace')}</h2>
+          <p class="muted">${safe(item.created)}${item.seen ? '' : ' · Unread'}</p></div>
+          ${link(item.kind.startsWith('team_') ? teamURL(item.subject) : url('network'), 'Open')}</article>`).join('') ||
+          empty('You’re all caught up.')}</section>`)
+      app.querySelector('#notification-settings').addEventListener('click', async () => {
+        try {
+          const { preferences } = await api('notifications/preferences')
+          const modes = [['instant', 'Instant'], ['daily', 'Daily summary'], ['off', 'Inbox only']]
+          const hour = (name, label, initial) => `<label>${label}<input type="number" min="0" max="23" name="${name}" value="${safe(initial)}"></label>`
+          dialog('Delivery preferences', `<p class="muted">Updates stay in your inbox. Use UTC hours from 0 to 23, or leave both quiet hours blank.</p>
+            <label>Delivery<select name="mode">${modes.map(([value,label]) => `<option value="${value}" ${preferences.mode === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+            <div class="form-grid">${hour('quietStart', 'Quiet hours start', preferences.quiet_start)}${hour('quietEnd', 'Quiet hours end', preferences.quiet_end)}</div>`,
+          'Save preferences', async fields => {
+            const toHour = value => value === '' ? null : Number(value)
+            await api('notifications/preferences', 'PUT', { mode: fields.mode, quietStart: toHour(fields.quietStart), quietEnd: toHour(fields.quietEnd) })
+            modal.close()
+            notify('Delivery preferences saved.')
+          })
+        } catch (error) { notify(error.message) }
+      })
+      app.querySelector('#mark-updates')?.addEventListener('click', async () => {
+        try { await api('notifications', 'PUT', { through: notifications[0].id }); await refreshUpdates() }
+        catch (error) { notify(error.message) }
+      })
+    }
+    await refreshUpdates()
+    const socket = await realtime
+    socket?.on('workspace-update', type => {
+      if (type === 'notifications' || type === 'notification-digest') refreshUpdates().catch(error => notify(error.message))
+    })
+    return
+  }
+
+  function dialog(heading, fields, label, callback) {
+    openDialog(heading, `<form class="stack">${fields}${button(label)}${error}</form>`)
+    submit(modal.querySelector('form'), form => callback(data(form)))
+  }
+  function requestButton(label, decision, student = '') {
+    return `<button type="button" data-decision="${decision}" data-student="${safe(student)}">${label}</button>`
+  }
+  function teamList(teams) {
+    return teams.length ? teams.map(team => `<article class="panel">
+      <div class="heading"><div><h2>${safe(team.title)}</h2><p class="muted">${safe(team.event_title || 'Project team')} · ${team.member_count}/${team.capacity} members</p></div>
+      ${link(teamURL(team.id), 'View team')}</div>
+      <p class="preserve">${safe(team.description)}</p>${team.roles ? `<p class="muted">Recruiting for ${safe(team.roles)}</p>` : ''}</article>`).join('') : empty('There are no teams here yet.')
+  }
+  function listing(team) {
+    const workspace = team?.private_workspace || page === 'workspaces'
+    dialog(team ? 'Edit workspace' : workspace ? 'Create a workspace' : 'Create a team',
+      (team ? '' : text('title', workspace ? 'Workspace name' : 'Team name', 120, true) +
+        '<label>Maximum team size<input name="capacity" type="number" min="2" max="25" value="4" required></label>') +
+      area('description', 'Project or problem statement', 1800, true, team?.description) +
+      text('roles', 'Roles you are recruiting for', 350, false, team?.roles) +
+      text('repository', 'Repository HTTPS link', 500, false, team?.repository) +
+      (workspace ? text('meetingUrl', 'External meeting URL (optional)', 500, false, team?.meeting_url) : ''),
+      team ? 'Save workspace' : workspace ? 'Create workspace' : 'Create team',
+      async fields => {
+        const result = await api(team ? 'teams/' + part(team.id) : 'teams', team ? 'PUT' : 'POST', {
+          ...fields, hackathon: page === 'hackathons' ? id : undefined, privateWorkspace: workspace,
+        })
+        if (team) reload()
+        else location.assign(teamURL(result.id))
+      })
+  }
+  if (page === 'matching') {
+    const { ai } = await api('matching')
+    show(`${title('Find collaborators', 'Search profiles of students from your college who opted into recommendations.')}
+      <div class="stack"><form class="panel stack" id="match-form">
+        <label>What are you looking for?<select name="mode"><option value="people">Collaborators</option><option value="team">Hackathon teammates</option></select></label>
+        ${area('prompt', 'Skills you need or project brief', 1800, true)}
+        ${text('covered', 'Skills your team already covers', 400)}
+        <div class="form-grid"><label>Current members<input name="members" type="number" min="1" max="25" value="1" required></label>
+        <label>Maximum team size<input name="capacity" type="number" min="2" max="25" value="4" required></label></div>
+        ${ai ? '<label><span><input type="checkbox" name="useAI"> Use Gemini to extract requirements from this brief</span></label>' :
+          empty('Skills search is available. AI extraction requires a configured provider.')}
+        ${button('Find students')}${error}</form><section class="stack" id="matching-results" aria-live="polite"></section></div>`)
+    const results = app.querySelector('#matching-results')
+    submit(app.querySelector('#match-form'), async form => {
+      const result = await api('matching', 'POST', { ...data(form), useAI: form.has('useAI') })
+      results.innerHTML = `<div class="panel"><h2>${result.ai ? 'Extracted requirements' : 'Search terms'}</h2>
+        <p>${safe(result.requirements.join(', ') || 'None found')}</p></div>
+        ${result.people.map(person => `<article class="panel">
+          <div class="heading"><div><h2>${safe(person.name)}</h2><p>${safe(person.skills || person.college)}</p></div>
+          ${link(url('profile', person.id), 'View profile')}</div>
+          <p>${person.matched.length ? 'Matched ' + safe(person.matched.join(', ')) : 'Similar project or skills background'}</p>
+          <div class="actions"><button data-feedback="yes" data-person="${safe(person.id)}">Helpful</button>
+          <button data-feedback="no" data-person="${safe(person.id)}">Not helpful</button></div></article>`).join('') ||
+          empty('No available students match these requirements.')}`
+    })
+    results.addEventListener('click', async event => {
+      const control = event.target.closest('[data-feedback]')
+      if (!control) return
+      try {
+        await api('matching/' + part(control.dataset.person) + '/feedback', 'POST', { helpful: control.dataset.feedback === 'yes' })
+        notify('Feedback saved.')
+      } catch (error) { notify(error.message) }
+    })
+    return
+  }
+  if (page === 'workspaces' || page === 'projects') {
+    const workspace = page === 'workspaces'
+    const label = workspace ? 'Workspaces' : 'Projects'
+    const [{ teams }, { invitations }] = await Promise.all([api(workspace ? 'teams?workspace=1' : 'teams'), api('invitations')])
+    const visibleTeams = teams.filter(team => workspace || !team.hackathon)
+    const pending = invitations.filter(item => Boolean(item.private_workspace) === workspace)
+    show(`<div class="build-directory"><header class="section-intro heading"><div><h1>${label}</h1>
+      <p class="muted">${workspace ? 'Private spaces for study groups, clubs, and projects.' : 'Find project teams and recruit student collaborators.'}</p></div>
+      <button class="primary" id="new-team">${icon('add')} ${workspace ? 'Create workspace' : 'Create a team'}</button></header>
+      ${pending.length ? `<section class="build-invitations stack"><h2>Invitations</h2>${pending.map(item => `<article class="panel heading">
+        <strong>${safe(item.title)}</strong>${link(teamURL(item.id), 'Review invitation')}</article>`).join('')}</section>` : ''}
+      ${visibleTeams.length ? `<section class="workspace-directory" aria-label="${label}">${visibleTeams.map(team => `<article class="panel build-tile">
+        <div class="build-tile-header"><span class="build-tile-icon" aria-hidden="true">${workspace ? safe(initials(team.title)) : icon('projects')}</span>
+          <div><h2>${safe(team.title)}</h2><p class="muted">${team.member_count} of ${team.capacity} members</p></div></div>
+        <p class="preserve build-tile-description">${safe(team.description)}</p>
+        ${!workspace && team.roles ? `<p class="muted build-tile-roles">Recruiting for ${safe(team.roles)}</p>` : ''}
+        <div class="build-tile-footer">${workspace ? '<span class="badge">Invite only</span>' : ''}
+          <a href="${workspace ? workspaceChat(team.id) : teamURL(team.id)}" aria-label="${workspace ? 'Open workspace' : 'View team'}: ${safe(team.title)}">
+            ${workspace ? 'Open workspace' : 'View team'} ${icon('forward')}</a></div></article>`).join('')}</section>` :
+        `<section class="panel build-empty"><span class="build-tile-icon">${icon(workspace ? 'grid' : 'projects')}</span>
+          <h2>${workspace ? 'No workspaces yet' : 'No project teams yet'}</h2><p class="muted">
+          ${workspace ? 'Create a workspace to invite members, chat, and organize tasks.' : 'Create a team to share your project and give students a way to join.'}</p></section>`}
+    </div>`)
+    app.querySelector('#new-team').addEventListener('click', () => listing())
+    return
+  }
+  if (page === 'hackathons') {
+    const [events, { teams }, { invitations }] = await Promise.all([
+      api('hackathons'),
+      api('teams' + (id ? '?event=' + part(id) : '')),
+      api('invitations'),
+    ])
+    const event = events.hackathons.find(event => event.id === id)
+    if (id && !event) throw new Error('Hackathon unavailable.')
+    show(`${title(event ? event.title : 'Hackathon hub',
+      event ? event.description : 'Explore student-submitted events and form a team.')}
+      <div class="stack">
+      ${invitations.filter(invite => !invite.private_workspace).map(invite => `<div class="panel heading"><div><h2>Team invitation</h2><p>${safe(invite.title)} · ${safe(invite.role)}</p></div>
+        ${link(teamURL(invite.id), 'Review invitation')}</div>`).join('')}
+      <div class="actions">${event ? '<button class="primary" id="new-team">Create a team</button>' : '<button class="primary" id="new-event">Submit a hackathon</button>'}
+      ${event?.url ? `<a class="button" href="${safe(event.url)}" target="_blank" rel="noopener noreferrer">Event website</a>` : ''}
+      ${event ? link(url('hackathons'), 'All hackathons') : ''}</div>
+      ${event ? teamList(teams) :
+        events.hackathons.length ? events.hackathons.map(event => `<article class="panel">
+          <div class="heading"><div><h2>${safe(event.title)}</h2><p class="muted"><time>${safe(event.event_date)}</time></p></div>
+            ${link(url('hackathons', event.id), 'View hackathon')}</div><p class="preserve">${safe(event.description)}</p></article>`).join('') :
+          empty('There are no hackathons here yet.')}</div>`)
+    app.querySelector('#new-team')?.addEventListener('click', () => listing())
+    app.querySelector('#new-event')?.addEventListener('click', () => dialog('Submit a hackathon',
+      text('title', 'Event name', 120, true) + area('description', 'About the event', 1600, true) +
+      '<label>Event date<input type="date" name="date" required></label>' + text('url', 'Event HTTPS link', 500),
+      'Publish event', async fields => location.assign(url('hackathons', (await api('hackathons', 'POST', fields)).id))))
+    return
+  }
+
+  if (page === 'team') {
+    const [{ team, ownRequest, memberCount, members, tasks, requests, owner }, { ai }] =
+      await Promise.all([api('teams/' + part(id)), api('matching')])
+    const base = 'teams/' + part(id)
+    if (team.private_workspace) {
+      document.querySelector('.app-rail [aria-current]')?.removeAttribute('aria-current')
+      document.querySelector('.app-rail a[href="/?page=workspaces"]')?.setAttribute('aria-current', 'page')
+      document.querySelector('.workspace-location strong').textContent = 'Workspaces'
+    }
+    const invite = ownRequest?.status === 'pending' && ownRequest.direction === 'invite'
+    const pending = ownRequest?.status === 'pending' && ownRequest.direction === 'join'
+    const details = `<div class="stack community-details"><section class="panel" data-workspace-section="overview"><h2>${team.private_workspace ? 'About this workspace' : 'Project details'}</h2><p class="preserve">${safe(team.description)}</p>
+      ${team.roles ? `<p class="muted">Recruiting for ${safe(team.roles)}</p>` : ''}
+      <div class="actions">${team.repository ? `<a href="${safe(team.repository)}" target="_blank" rel="noopener noreferrer">Project repository</a>` : ''}
+      ${members && team.meeting_url ? `<a class="button" href="${safe(team.meeting_url)}" target="_blank" rel="noopener noreferrer">Open external meeting ↗</a>` : ''}
+      ${members ? link(url('messages', id) + '&kind=team', team.private_workspace ? 'Workspace chat' : 'Team chat') : invite ? requestButton('Accept invitation', 'accepted') + requestButton('Decline invitation', 'declined') :
+        pending ? '<span class="badge">Join request sent</span>' : memberCount < team.capacity ? '<button class="primary" id="join-team">Request to join</button>' : '<span class="badge">Team full</span>'}
+      ${owner ? '<button id="edit-team">Edit workspace</button><button id="invite-team">Invite a student</button>' : ''}</div></section>
+      ${members ? `<section class="panel" data-workspace-section="members"><h2>Members <small>${memberCount}/${team.capacity}</small></h2>
+        ${members.map(member => `<p><a href="${url('profile', member.id)}">${safe(member.name)}</a> · ${safe(member.role)}
+          ${owner ? `<button data-role-for="${safe(member.id)}" data-role="${safe(member.role)}">Edit role</button>
+          ${member.id === team.owner ? '' : `<button data-remove="${safe(member.id)}" data-name="${safe(member.name)}">Remove</button>`}` : ''}</p>`).join('')}</section>
+        ${requests.length ? `<section class="panel" data-workspace-section="members"><h2>Pending requests</h2>${requests.map(request => `<p>${safe(request.name)} · ${safe(request.role)}
+          ${request.direction === 'join' ? requestButton('Accept', 'accepted', request.student) + requestButton('Decline', 'declined', request.student) : ' · Invitation sent'}</p>`).join('')}</section>` : ''}
+        <section class="panel" data-workspace-section="tasks"><h2>Tasks</h2>${tasks.length ? tasks.map(task => `<div class="actions"><label><span><input type="checkbox" data-task="${safe(task.id)}" ${task.done ? 'checked' : ''}> ${safe(task.title)}</span></label>
+          <button type="button" data-edit-task="${safe(task.id)}" data-title="${safe(task.title)}">Edit</button></div>`).join('') : empty('No tasks yet.')}
+        ${ai ? '<button type="button" id="draft-plan">Draft plan with Gemini</button>' : ''}
+        <form class="stack" id="task-form">${text('title', 'New task', 180, true)}${button('Add task')}${error}</form></section>` : ''}</div>`
+    if (team.private_workspace && members) {
+      const [{ teams }, channels] = await Promise.all([api('messages'), api(base + '/channels')])
+      const requested = params.get('view')
+      const section = ['tasks', 'members', 'files', 'meetings'].includes(requested) ? requested : 'overview'
+      if (section === 'meetings') {
+        const meetingPath = base + '/meetings'
+        const { meetings } = await api(meetingPath)
+        const clock = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+        workspaceShell(team, teams.filter(space => space.private_workspace), section,
+          `<div class="community-details stack">${owner ? '<div><button class="primary" id="schedule-meeting">Schedule meeting</button></div>' : ''}
+          ${meetings.map(meeting => `<section class="panel stack"><h2>${safe(meeting.title)}</h2>
+            <p class="muted">${safe(clock.format(new Date(meeting.starts)))} – ${safe(clock.format(new Date(meeting.ends)))}</p>
+            ${meeting.agenda ? `<p class="preserve">${safe(meeting.agenda)}</p>` : ''}
+            <div class="actions">
+            ${meeting.url ? `<a class="button" href="${safe(meeting.url)}" target="_blank" rel="noopener noreferrer">Open meeting link</a>` : ''}
+            ${[['going','Going'],['maybe','Maybe'],['declined','Decline']].map(([status,label]) =>
+              `<button data-meeting="${safe(meeting.id)}" data-rsvp="${status}" aria-pressed="${meeting.rsvp === status}">${label}</button>`).join('')}
+            ${owner ? `<button data-cancel-meeting="${safe(meeting.id)}">Cancel meeting</button>` : ''}</div></section>`).join('') ||
+            '<section class="panel"><h2>No upcoming meetings</h2><p class="muted">Scheduled meetings appear here in your local time.</p></section>'}</div>`,
+          '', '', { ...channels, members })
+        app.querySelector('#schedule-meeting')?.addEventListener('click', () => dialog('Schedule meeting',
+          text('title', 'Meeting title', 120, true) + area('agenda', 'Agenda', 2000) +
+          '<label>Starts in your local time<input name="starts" type="datetime-local" required></label>' +
+          '<label>Ends in your local time<input name="ends" type="datetime-local" required></label>' +
+          text('url', 'External meeting link (optional)', 500), 'Schedule meeting', async fields => {
+            const starts = new Date(fields.starts).toISOString()
+            const ends = new Date(fields.ends).toISOString()
+            await api(meetingPath, 'POST', { ...fields, starts, ends })
+            reload()
+          }))
+        for (const control of app.querySelectorAll('[data-rsvp]')) {
+          control.addEventListener('click', async () => {
+            try {
+              await api(meetingPath + '/' + part(control.dataset.meeting), 'PUT', { status: control.dataset.rsvp })
+              for (const option of control.closest('.actions').querySelectorAll('[data-rsvp]')) option.setAttribute('aria-pressed', option === control)
+              notify('RSVP saved.')
+            } catch (problem) { notify(problem.message) }
+          })
+        }
+        for (const control of app.querySelectorAll('[data-cancel-meeting]')) {
+          control.addEventListener('click', () => dialog('Cancel meeting', '<p>Remove this meeting from the upcoming schedule?</p>',
+            'Cancel meeting', async () => { await api(meetingPath + '/' + part(control.dataset.cancelMeeting), 'DELETE', {}); reload() }))
+        }
+        return
+      }
+      if (section === 'files') {
+        const path = 'workspace-files/' + part(id)
+        const { files, uploadAvailable } = await api(path)
+        workspaceShell(team, teams.filter(space => space.private_workspace), section, `<div class="community-details stack">
+          <section class="panel stack"><h2>Shared files</h2>
+          ${uploadAvailable ? `<form class="stack" id="workspace-file-form"><label>PDF, ZIP, or image up to 5 MB
+          <input type="file" name="file" accept=".pdf,.zip,.jpg,.jpeg,.png,.gif,.webp" required></label>
+          ${button('Upload file')}${error}</form>` : empty('Uploads are available when private workspace storage is configured.')}
+          ${files.map(file => `<div class="heading"><div><strong>${safe(file.filename)}</strong>
+            <p class="muted">${safe(file.uploader)} · ${Math.ceil(file.size / 1024)} KB</p></div>
+            <a class="button" href="/api/${path}/${part(file.id)}" download>Download</a></div>`).join('') || empty('No files have been shared yet.')}
+          </section></div>`, '', '', { ...channels, members })
+        const form = app.querySelector('#workspace-file-form')
+        if (form) submit(form, async fields => {
+          const file = fields.get('file')
+          if (file.size > 5 * 1024 * 1024) throw new Error('Workspace files must be 5 MB or smaller.')
+          const response = await fetch('/api/' + path + '?name=' + part(file.name), { method: 'POST', body: file })
+          const result = await response.json()
+          if (!response.ok) throw new Error(result.error)
+          reload()
+        })
+        return
+      }
+      workspaceShell(team, teams.filter(space => space.private_workspace), section, details, '', '', { ...channels, members })
+    } else show(title(team.title, `${team.event_title || (team.private_workspace ? 'Private workspace' : 'Project team')} · ${memberCount}/${team.capacity} members`) + details)
+    app.querySelector('#join-team')?.addEventListener('click', () => dialog('Request to join', text('role', 'Role you can fill', 80), 'Send request',
+      async fields => { await api(base + '/requests', 'POST', { ...fields, decision: 'join' }); reload() }))
+    app.querySelector('#edit-team')?.addEventListener('click', () => listing(team))
+    app.querySelector('#invite-team')?.addEventListener('click', async () => {
+      try {
+        const { people } = await api('people')
+        if (!people.length) { notify('No other student profiles are available.'); return }
+        const memberIds = new Set(members.map(member => member.id))
+        const options = people.filter(person => !memberIds.has(person.id)).map(person => `<option value="${safe(person.id)}">${safe(person.name)} · ${safe(person.college)}</option>`).join('')
+        if (!options) { notify('Everyone in this list already belongs to the team.'); return }
+        dialog('Invite a student', `<label>Student<select name="student" required>${options}</select></label>` + text('role', 'Proposed role', 80), 'Send invitation',
+          async fields => { await api(base + '/requests', 'POST', { ...fields, decision: 'invite' }); reload() })
+      } catch (error) { notify(error.message) }
+    })
+    for (const control of app.querySelectorAll('[data-decision]')) control.addEventListener('click', async () => {
+      control.disabled = true
+      try {
+        await api(base + '/requests', 'POST', { decision: control.dataset.decision, student: control.dataset.student })
+        if (team.private_workspace && invite && control.dataset.decision === 'declined') location.assign(url('workspaces'))
+        else reload()
+      }
+      catch (error) { notify(error.message); control.disabled = false }
+    })
+    for (const control of app.querySelectorAll('[data-role-for]')) control.addEventListener('click', () =>
+      dialog('Assign a role', text('role', 'Role', 80, true, control.dataset.role), 'Save role', async fields => {
+        await api(base + '/members', 'PUT', { ...fields, student: control.dataset.roleFor }); reload()
+      }))
+    for (const control of app.querySelectorAll('[data-remove]')) control.addEventListener('click', () =>
+      dialog('Remove team member', `<p>Remove ${safe(control.dataset.name)} from this workspace?</p>`, 'Remove member', async () => {
+        await api(base + '/members', 'DELETE', { student: control.dataset.remove }); reload()
+      }))
+    for (const task of app.querySelectorAll('[data-task]')) task.addEventListener('change', async () => {
+      task.disabled = true
+      try { await api(base + '/tasks', 'PUT', { task: task.dataset.task, done: task.checked }) }
+      catch (error) { task.checked = !task.checked; notify(error.message) }
+      finally { task.disabled = false }
+    })
+    for (const control of app.querySelectorAll('[data-edit-task]')) control.addEventListener('click', () =>
+      dialog('Edit task', text('title', 'Task', 180, true, control.dataset.title), 'Save task', async fields => {
+        await api(base + '/tasks', 'PUT', { ...fields, task: control.dataset.editTask }); reload()
+      }))
+    app.querySelector('#draft-plan')?.addEventListener('click', () =>
+      dialog('Draft an execution plan', area('prompt', 'Project brief sent to Gemini', 1800, true, team.description), 'Generate draft', async fields => {
+        const { tasks } = await api('matching', 'POST', { ...fields, mode: 'plan', useAI: true, capacity: team.capacity, members: memberCount })
+        dialog('Review draft', tasks.map((task, index) => text('task' + index, 'Task ' + (index + 1), 180, false, task)).join(''),
+          'Add reviewed tasks', async fields => {
+            const titles = Object.values(fields).map(title => title.trim()).filter(Boolean)
+            if (!titles.length) { modal.close(); return }
+            await api(base + '/tasks/plan', 'POST', { titles }); reload()
+          })
+      }))
+    const taskForm = app.querySelector('#task-form')
+    if (taskForm) submit(taskForm, async form => { await api(base + '/tasks', 'POST', data(form)); reload() })
+    return
+  }
+
+  const kind = params.get('kind') === 'team' ? 'team' : 'direct'
+  const { contacts, teams } = await api('messages')
+  const thread = id ? (kind === 'team' ? teams : contacts).find(entry => entry.id === id) : null
+  const threadURL = (id, kind) => url('messages', id) + '&kind=' + kind
+  const channelId = kind === 'team' ? params.get('channel') || '' : ''
+  const messagePath = (action = '') => `messages/${part(id)}${action ? '/' + action : ''}?kind=${kind}${channelId ? '&channel=' + part(channelId) : ''}`
+  const privateThread = kind === 'team' && thread?.private_workspace
+  const [workspace, channels] = privateThread
+    ? await Promise.all([api('teams/' + part(id)), api('teams/' + part(id) + '/channels')])
+    : [null, {}]
+  const team = workspace?.team
+  const selectedChannel = channels.channels?.find(channel => channel.id === channelId)
+  const available = thread && (!channelId || selectedChannel)
+  const threadName = team ? selectedChannel?.name || (channelId ? 'Channel unavailable' : 'General chat') : thread?.name || thread?.title || 'Direct messages'
+  const convoLink = (entry, entryKind, name) => `<a data-community-route href="${threadURL(entry.id, entryKind)}"
+    ${thread?.id === entry.id && entryKind === kind ? 'aria-current="page"' : ''}>
+    ${icon(entryKind === 'direct' ? 'messages' : 'members')} <span>${safe(name)}</span>
+    ${entry.unread ? `<small>${entry.unread}</small>` : ''}</a>`
+  const conversations = !team ? `<nav class="community-sections" aria-label="Conversations">
+    <p>People</p>${contacts.map(person => convoLink(person, 'direct', person.name)).join('') || empty('No direct conversations yet.')}
+    ${teams.some(space => !space.private_workspace) ? '<p>Project teams</p>' : ''}
+    ${teams.filter(space => !space.private_workspace).map(space => convoLink(space, 'team', space.title)).join('')}
+  </nav>` : ''
+  const content = available ? `
+    <div class="community-chat-scroll" tabindex="0" aria-label="Chat history">
+      <button type="button" id="more-messages" hidden>Load earlier messages</button>
+      <div id="message-history" class="community-history" role="log" aria-label="Messages" aria-busy="true">
+        <p role="status" class="community-chat-loading"><span class="loading-spinner" aria-hidden="true"></span> Loading messages?</p>
+      </div>
+    </div>
+    <form class="community-composer" id="message-form" ${selectedChannel?.kind === 'announcement' && !channels.owner ? 'hidden' : ''}>
+      <textarea name="body" rows="1" maxlength="2000" required aria-label="Message ${safe(threadName)}" placeholder="Message ${safe(threadName)}"></textarea>
+      <button class="primary">${icon('send')} Send</button>
+      ${error}
+    </form>
+    <div class="community-chat-actions"><span id="conversation-typing" class="muted" role="status" hidden></span>
+      ${kind === 'direct' ? '<span id="conversation-presence" class="muted" hidden></span><button id="block-person" type="button">Block conversation</button>' : ''}
+      <p class="muted" id="message-blocked" hidden>This conversation is blocked.</p>
+      <p class="muted" id="announcement-readonly" hidden>Only the workspace lead can post announcements.</p></div>` :
+    `<div class="community-no-thread">${icon('messages')}<h2>${id ? 'Conversation unavailable' : 'Select a conversation'}</h2>
+      <p class="muted">${id ? 'Choose another conversation or workspace from the sidebar.' : 'Pick a person in the sidebar or open a workspace from the rail.'}</p></div>`
+  workspaceShell(team, teams.filter(space => space.private_workspace), team ? 'chat' : 'direct', content, conversations, threadName,
+    { ...channels, selected: selectedChannel, members: workspace?.members || [] })
+  if (!available) return
+  const history = app.querySelector('#message-history')
+  const messageForm = app.querySelector('#message-form')
+  const blockButton = app.querySelector('#block-person')
+  const typing = app.querySelector('#conversation-typing')
+  const presence = app.querySelector('#conversation-presence')
+  const moreButton = app.querySelector('#more-messages')
+  const chatScroll = app.querySelector('.community-chat-scroll')
+  const messages = new Map()
+  let cursor
+  let loadedHistory = false
+  const messageHTML = message => {
+    const text = message.body.trim()
+    const sharedLink = /^https:\/\/\S+$/i.test(text) ? URL.parse(text) : null
+    const body = sharedLink && !sharedLink.username && !sharedLink.password
+      ? `<a href="${safe(sharedLink.href)}" target="_blank" rel="noopener noreferrer">${safe(text)}</a>` : safe(message.body)
+    const date = new Date(message.sent.replace(' ', 'T') + 'Z')
+    const timestamp = Number.isNaN(date.valueOf()) ? '' :
+      `<time datetime="${date.toISOString()}" title="${safe(date.toLocaleString())}">${safe(date.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}))}</time>`
+    return `<div class="community-message" data-message-id="${safe(message.id)}"><span class="community-avatar" aria-hidden="true">${safe(initials(message.name))}</span>
+      <div><div class="community-message-heading"><strong>${safe(message.name)}</strong>${timestamp}</div>
+      <p class="preserve">${body}</p></div>${message.own ? '' : `<button type="button" data-report="${message.id}">Report</button>`}</div>`
+  }
+  function showHistory(items, position) {
+    if (items.length) {
+      if (!history.querySelector('[data-message-id]')) history.replaceChildren()
+      history.insertAdjacentHTML(position, items.map(messageHTML).join(''))
+    } else if (!history.querySelector('[data-message-id]')) history.innerHTML = empty('No messages yet.')
+    history.removeAttribute('aria-busy')
+  }
+  let last = ''
+  let blockedByYou = false
+  let refreshing = false
+  let refreshAgain = false
+  async function refresh() {
+    if (refreshing) { refreshAgain = true; return }
+    refreshing = true
+    try {
+      const result = await api(messagePath())
+      const key = JSON.stringify(result.messages.map(message => message.id))
+      if (key !== last) {
+        const follow = chatScroll && (!last || chatScroll.scrollHeight - chatScroll.clientHeight - chatScroll.scrollTop < 72)
+        const additions = result.messages.filter(message => !messages.has(message.id))
+        for (const message of additions) messages.set(message.id, message)
+        if (!loadedHistory) {
+          cursor = result.messages[0]?.id
+          moreButton.hidden = !result.more
+        }
+        showHistory(additions, 'beforeend')
+        if (follow) chatScroll.scrollTop = chatScroll.scrollHeight
+        last = key
+      }
+      messageForm.hidden = result.blocked || result.readOnly
+      app.querySelector('#announcement-readonly').hidden = !result.readOnly
+      app.querySelector('#message-blocked').hidden = !result.blocked
+      blockedByYou = result.blockedByYou
+      if (blockButton) blockButton.textContent = blockedByYou ? 'Unblock conversation' : 'Block conversation'
+      if (presence) {
+        presence.hidden = typeof result.online !== 'boolean'
+        presence.textContent = result.online ? 'Online' : 'Offline'
+      }
+    } catch (error) {
+      if (error.status === 403 || error.status === 404) {
+        last = ''
+        messages.clear()
+        loadedHistory = false
+        history.textContent = error.message
+        history.removeAttribute('aria-busy')
+        messageForm.hidden = true
+        typing.hidden = true
+        moreButton.hidden = true
+      }
+      throw error
+    } finally {
+      refreshing = false
+      if (refreshAgain) {
+        refreshAgain = false
+        if (!signal.aborted) refresh().catch(error => { if (!signal.aborted) notify(error.message) })
+      }
+    }
+  }
+  try { await refresh() }
+  catch (error) {
+    if (signal.aborted) return
+    history.textContent = error.message
+    history.removeAttribute('aria-busy')
+  }
+  moreButton.addEventListener('click', async () => {
+    moreButton.disabled = true
+    try {
+      const result = await api(messagePath() + '&before=' + part(cursor))
+      const additions = result.messages.filter(message => !messages.has(message.id))
+      for (const message of additions) messages.set(message.id, message)
+      cursor = result.messages[0]?.id
+      loadedHistory = true
+      moreButton.hidden = !result.more
+      const oldHeight = chatScroll?.scrollHeight
+      showHistory(additions, 'afterbegin')
+      if (chatScroll) chatScroll.scrollTop += chatScroll.scrollHeight - oldHeight
+    } catch (error) { notify(error.message) }
+    finally { moreButton.disabled = false }
+  })
+  const socket = await realtime
+  if (signal.aborted) return
+  const refreshThread = () => refresh().catch(error => { if (!signal.aborted) notify(error.message) })
+  const onWorkspaceUpdate = type => { if (type === 'messages') refreshThread() }
+  let typingTimeout
+  const onTyping = detail => {
+    if (detail.kind !== kind || detail.id !== id || (detail.channel || '') !== channelId || messageForm.hidden) return
+    typing.textContent = detail.name + ' is typing…'
+    typing.hidden = false
+    clearTimeout(typingTimeout)
+    typingTimeout = setTimeout(() => { typing.hidden = true }, 4000)
+  }
+  socket?.on('connect', refreshThread)
+  socket?.on('workspace-update', onWorkspaceUpdate)
+  socket?.on('conversation-typing', onTyping)
+  let lastCheck = Date.now()
+  const timer = setInterval(() => {
+    if (document.hidden || socket?.connected && Date.now() - lastCheck < 15_000) return
+    lastCheck = Date.now()
+    refreshThread()
+  }, 3500)
+  signal.addEventListener('abort', () => {
+    clearInterval(timer)
+    clearTimeout(typingTimeout)
+    socket?.off('connect', refreshThread)
+    socket?.off('workspace-update', onWorkspaceUpdate)
+    socket?.off('conversation-typing', onTyping)
+  }, { once: true })
+  let pendingMessage
+  let typingSent = 0
+  messageForm.elements.body.addEventListener('input', event => {
+    if (!socket?.connected || !event.target.value.trim() || Date.now() - typingSent < 2500) return
+    typingSent = Date.now()
+    api(messagePath('typing'), 'POST', {}).catch(() => {})
+  })
+  submit(messageForm, async form => {
+    const body = form.get('body')
+    if (pendingMessage?.body !== body) pendingMessage = { body, clientId: crypto.randomUUID() }
+    await api(messagePath(), 'POST', pendingMessage)
+    pendingMessage = undefined
+    if (messageForm.elements.body.value === body) messageForm.reset()
+    await refresh()
+  })
+  messageForm.elements.body.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+    event.preventDefault()
+    const send = messageForm.querySelector('button')
+    if (!send.disabled && messageForm.elements.body.value.trim()) messageForm.requestSubmit(send)
+  })
+  blockButton?.addEventListener('click', async () => {
+    try { await api(messagePath(blockedByYou ? 'unblock' : 'block'), 'POST', {}); await refresh() }
+    catch (error) { notify(error.message) }
+  })
+  history.addEventListener('click', event => {
+    const target = event.target.closest('[data-report]')
+    if (!target) return
+    dialog('Report message', area('reason', 'Reason', 500, true), 'Submit report', async fields => {
+      await api(messagePath('report'), 'POST', { ...fields, message: target.dataset.report })
+      modal.close()
+      notify('Report submitted.')
+    })
+  })
+}
