@@ -16,3 +16,5 @@ services:
         value: "false"
       - key: SERVE_FRONTEND
         value: "false"
+      - key: APP_ORIGIN
+        value: https://campus-commons-frontend-nfn4.vercel.app

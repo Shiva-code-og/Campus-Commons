@@ -28,12 +28,14 @@ async function verify(password, hash) {
   return timingSafeEqual(Buffer.from(computed), Buffer.from(hash))
 }
 function page(title, content, status = 200, headers = {}) {
-  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>${html(title)} · Campus Commons</title><link rel="stylesheet" href="/styles.css">
-    <main><section class="panel narrow"><p><a href="/">Campus Commons</a></p><h1>${html(title)}</h1>${content}</section></main></html>`,
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>${html(title)} · Campus Commons</title><link rel="stylesheet" href="/styles.css"></head>
+    <body class="public-theme account-page"><header class="masthead"><div class="header-inner">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✳</span>Campus Commons</a></div></header>
+    <main class="account-main"><section class="panel account-panel"><h1>${html(title)}</h1>${content}</section></main></body></html>`,
   { status, headers: {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-    'Content-Security-Policy': "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    'Content-Security-Policy': "default-src 'none'; style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     ...headers,
   } })
 }

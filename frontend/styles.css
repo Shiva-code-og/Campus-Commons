@@ -56,6 +56,27 @@ p { line-height: 1.6; }
 .landing h1 em { color: var(--accent); font-style: normal; }
 .landing-intro { color: var(--muted); font-size: clamp(1rem, 1.6vw, 1.18rem); max-width: 39ch; margin-bottom: 27px; }
 .landing-copy .button { border-radius: 11px; padding-inline: 1.25rem; min-height: 49px; }
+.public-theme {
+  --surface: #fff;
+  --raised: #f6f7f8;
+  --border: #e2e4e8;
+  --ink: #181a21;
+  --muted: #575d6b;
+  --accent: #313c68;
+  color: var(--ink);
+  background: var(--surface);
+}
+.public-theme .primary { background: #242632; border-color: #242632; }
+.public-theme .primary:hover { background: #373c55; border-color: #373c55; }
+.public-theme .welcome-illustration { background: radial-gradient(ellipse at center, #f4f6fd, #e4e9f8); }
+.public-theme .art-core { background: #e3e9f9; }
+.public-theme .landing h1 { font-size: clamp(2.25rem, 4.5vw, 4.4rem); letter-spacing: -.055em; }
+.landing-signup-note { margin-top: 12px; font-size: .88rem; }
+.account-page { background: var(--raised); }
+.account-main { display: grid; place-items: start center; padding-block: clamp(24px, 7vw, 80px); }
+.account-panel { width: min(100%, 460px); padding: clamp(20px, 4vw, 34px); }
+.account-panel h1 { font-size: clamp(1.5rem, 4vw, 2rem); letter-spacing: -.035em; margin-bottom: 20px; }
+.account-panel > .actions { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); font-size: .87rem; }
 .landing-art {
   overflow: hidden; display: grid; grid-template-rows: 170px auto;
   border: 1px solid var(--border); border-radius: 20px; background: var(--surface);

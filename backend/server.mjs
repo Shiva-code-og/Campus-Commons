@@ -23,7 +23,10 @@ const port = Number(process.env.PORT || 4173)
 const host = hosted ? '0.0.0.0' : process.env.HOST || '127.0.0.1'
 const revision = process.env.RENDER_GIT_COMMIT
 const origin = hosted ? httpsOrigin(process.env.RENDER_EXTERNAL_URL || process.env.BACKEND_ORIGIN) : `http://127.0.0.1:${port}`
-const appOrigin = hosted && process.env.APP_ORIGIN ? httpsOrigin(process.env.APP_ORIGIN) : null
+const deployedFrontend = origin === 'https://campus-commons-4qjw.onrender.com' ? 'https://campus-commons-frontend-nfn4.vercel.app' : ''
+const configuredFrontend = process.env.APP_ORIGIN || deployedFrontend
+const appOrigin = hosted && configuredFrontend ? httpsOrigin(configuredFrontend) : null
+const signupOpen = process.env.PUBLIC_SIGNUP !== 'false'
 const origins = new Set(appOrigin ? [origin, appOrigin] : [origin])
 const serveFrontend = process.env.SERVE_FRONTEND !== 'false'
 function httpsOrigin(value) {
@@ -127,7 +130,7 @@ async function handle(req) {
   const personalDrafts = fingerprint ? drafts.forSession(fingerprint, student) : null
   const request = new Request(url, options)
   if (url.pathname.startsWith('/account/')) {
-    if (url.pathname === '/account/sign-up' && process.env.PUBLIC_SIGNUP === 'false') {
+    if (url.pathname === '/account/sign-up' && !signupOpen) {
       return new Response('New sign-ups are paused for this pilot.', { status: 403, headers: { 'Cache-Control': 'no-store' } })
     }
     const ip = hosted ? String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim() : req.socket.remoteAddress
@@ -177,6 +180,7 @@ async function handle(req) {
     OPPORTUNITY_ADMIN_IDS: process.env.OPPORTUNITY_ADMIN_IDS,
     COMMUNITY_ADMIN_IDS: process.env.COMMUNITY_ADMIN_IDS,
     PLATFORM_ADMIN_IDS: process.env.PLATFORM_ADMIN_IDS,
+    signupOpen,
     WORKSPACE_STORAGE: storage,
     LOCAL_REALTIME: true,
     SOCKET_ORIGIN: hosted ? origin : '',

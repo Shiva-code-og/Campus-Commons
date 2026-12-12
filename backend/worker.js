@@ -61,7 +61,7 @@ export async function api(request, db, env = {}, context) {
     if (resource === 'session' && method === 'GET') {
       const own = user ? await query('SELECT * FROM profiles WHERE id = ?', user).first() : null
       const platformOperator = Boolean(user) && String(env.PLATFORM_ADMIN_IDS || '').split(',').some(id => id.trim() === user)
-      return json({ signedIn: Boolean(user), profile: profile(own), categories, platformOperator, realtime: env.LOCAL_REALTIME === true,
+      return json({ signedIn: Boolean(user), profile: profile(own), categories, platformOperator, signupOpen: env.signupOpen !== false, realtime: env.LOCAL_REALTIME === true,
         socketOrigin: env.SOCKET_ORIGIN || '' })
     }
     if (!user) throw new RequestError(401, 'Sign in to continue.')

@@ -635,13 +635,15 @@ app.addEventListener('click', async event => {
 try {
   session = await api('session')
   if (!session.signedIn) {
+    document.body.classList.add('public-theme')
     nav.innerHTML = `<a href="${signIn}" target="_top">Sign in</a>`
     app.classList.add('welcome')
     show(`<section class="landing">
       <div class="landing-copy"><p class="eyebrow">Open to students from any college</p>
       <h1>Find your next <em>collaborator.</em></h1>
       <p class="landing-intro">Meet students by skill and interest. Share projects, find teammates, and keep in touch as you build.</p>
-      <a class="button primary" href="/account/sign-up">Create a student account</a></div>
+      ${session.signupOpen === false ? `<a class="button primary" href="${signIn}">Sign in</a><p class="muted landing-signup-note">New accounts are paused during the pilot.</p>` :
+        '<a class="button primary" href="/account/sign-up">Create a student account</a>'}</div>
       <aside class="landing-art" aria-label="Ways to meet collaborators">
         <div class="welcome-illustration" aria-hidden="true"><span class="art-core">✳</span><div data-scene></div></div>
         <div class="welcome-tools">
