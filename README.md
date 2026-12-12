@@ -100,3 +100,23 @@ Invite-only workspaces have text, resource, announcement, and private channels. 
 **Files** lists workspace-wide attachments. Configure `WORKSPACE_STORAGE_URL`, `WORKSPACE_STORAGE_BUCKET`, and a server-only `WORKSPACE_STORAGE_KEY` for a private Supabase Storage bucket to enable upload. The server checks workspace membership for each upload and download and rejects a public bucket. It serves downloads as attachments, with a 5 MB limit per file and 20 MB per workspace. The initial types are PDF, ZIP, JPEG, PNG, GIF, and WebP. File signatures are checked. Malware scanning, video processing, and storage cleanup after a process crashes remain open. The tests use a storage fixture.
 
 **Meetings** lets leads schedule or cancel meetings with an agenda and an external meeting link. Members RSVP, and meeting times display in the browser's local timezone. Native voice and video, screen sharing, recordings, transcription, calendar exports, and collaborative documents remain open.
+
+## Backups and restore
+
+`.github/workflows/backup.yml` runs every Sunday at 20:30 UTC (and on demand from **Actions → Database backup → Run workflow**).
+It dumps the `campus` schema with `pg_dump`, encrypts it with AES-256 using the `BACKUP_PASSPHRASE` secret, and stores it as a
+workflow artifact for 30 days. The repository is public, so never upload an unencrypted dump.
+
+Required repository secrets: `BACKUP_DATABASE_URL` (the Supabase **session pooler** connection string) and `BACKUP_PASSPHRASE`
+(at least 20 characters; keep a copy in your password manager, since backups cannot be decrypted without it).
+
+To restore:
+
+```bash
+gpg --decrypt campus-backup-YYYY-MM-DD.dump.gpg > backup.dump      # asks for the passphrase
+pg_restore --list backup.dump                                         # inspect what it contains
+pg_restore --dbname "$DATABASE_URL" --clean --if-exists --no-owner backup.dump   # full restore (overwrites!)
+pg_restore --dbname "$DATABASE_URL" --data-only --table=posts backup.dump        # or a single table
+```
+
+Test a restore into a scratch Supabase project before you ever need it for real.

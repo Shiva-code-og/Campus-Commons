@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 
 const derive = promisify(scrypt)
@@ -89,7 +89,19 @@ const googleIcon = '<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden=
 
 // options.supabase: { url, key } enables "Continue with Google" through Supabase Auth (PKCE). Supabase only proves the
 // student's Google email; the student then gets an ordinary Campus Commons account and session.
-export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = null } = {}) {
+function verifyPage(email, message = '', status = 200) {
+  return page('Check your email', `<p class="account-subtitle">We sent a 6-digit code to <b>${html(email)}</b>. It expires in 15 minutes.</p>
+    <form method="post" action="/account/verify" class="stack account-form">${message ? `<p class="error" role="alert">${html(message)}</p>` : ''}
+      <input type="hidden" name="email" value="${html(email)}">
+      <label>Verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus class="code-input"></label>
+      <button class="primary account-submit">Verify email</button></form>
+    <form method="post" action="/account/verify" class="account-resend"><input type="hidden" name="email" value="${html(email)}"><input type="hidden" name="resend" value="1">
+      <span class="muted">Didn't get it? Check spam, or</span> <button class="link-button">send a new code</button></form>`, status)
+}
+
+// options.mailer(email, code) enables email verification for password accounts (e.g. via Brevo). Without it,
+// password accounts work as before; Google accounts are always verified because Google confirmed the address.
+export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = null, mailer = null } = {}) {
   const query = (sql, ...args) => db.prepare(sql).bind(...args)
   let hashing = 0
   // Short-lived per-process cache of validated sessions: saves one database round trip per request.
@@ -113,7 +125,7 @@ export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = 
   async function activeSession(fingerprint) {
     if (!/^[a-f0-9]{64}$/.test(fingerprint)) return null
     return query(`SELECT a.id,s.expires FROM account_sessions s JOIN accounts a ON a.id=s.account AND a.version=s.version
-      WHERE s.token_hash=? AND s.expires>? AND a.suspended_at IS NULL`, fingerprint, now()).first()
+      WHERE s.token_hash=? AND s.expires>? AND a.suspended_at IS NULL AND a.deleted_at IS NULL`, fingerprint, now()).first()
   }
   async function session(id, version) {
     const token = random()
@@ -165,14 +177,53 @@ export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = 
       if (!signupOpen) return fail('New accounts are paused during the pilot. Ask an administrator for access.')
       const id = randomUUID(), version = randomUUID()
       // No password: Google-only accounts sign in with Google, or set a password later through recovery.
-      await query('INSERT INTO accounts VALUES (?,?,?,?,?) ON CONFLICT(email) DO NOTHING', id, email, 'google$' + random(), digest(random()), version).run()
+      await query(`INSERT INTO accounts(id,email,password,recovery_hash,version,email_verified_at) VALUES (?,?,?,?,?,now())
+        ON CONFLICT(email) DO NOTHING`, id, email, 'google$' + random(), digest(random()), version).run()
       account = await query('SELECT id, version FROM accounts WHERE email=?', email).first()
     }
+    await query('UPDATE accounts SET email_verified_at=now() WHERE id=? AND email_verified_at IS NULL', account.id).run()
     const token = await session(account.id, account.version)
     const headers = new Headers({ Location: '/', 'Cache-Control': 'no-store' })
     headers.append('Set-Cookie', cookie(token))
     headers.append('Set-Cookie', `${verifierCookie}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax`)
     return new Response(null, { status: 303, headers })
+  }
+  const codeHash = (account, code) => digest(account + ':' + code)
+  async function sendCode(account, email) {
+    const recent = await query("SELECT 1 FROM email_codes WHERE account=? AND sent_at > now() - interval '60 seconds'", account).first()
+    if (!recent) {
+      const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
+      await query(`INSERT INTO email_codes(account,code_hash,expires_at) VALUES (?,?,now() + interval '15 minutes')
+        ON CONFLICT(account) DO UPDATE SET code_hash=excluded.code_hash, expires_at=excluded.expires_at, attempts=0, sent_at=now()`, account, codeHash(account, code)).run()
+      try { await mailer(email, code) }
+      catch { return verifyPage(email, 'We could not send the email right now. Try "send a new code" in a minute.', 502) }
+    }
+    return verifyPage(email)
+  }
+  async function verifyEmail(request, clientIp) {
+    if (!mailer) return new Response('Not found', { status: 404 })
+    if (request.method !== 'POST' || request.headers.get('origin') !== new URL(request.url).origin) return new Response('Forbidden', { status: 403 })
+    const submitted = new URLSearchParams((await request.text()).slice(0, 1000))
+    const email = (submitted.get('email') || '').trim().toLowerCase()
+    const { client } = typeof clientIp === 'string' ? { client: clientIp } : clientIp
+    if (!await attempt('verify-ip:' + client, 40)) return verifyPage(email, 'Too many attempts. Try again in 15 minutes.', 429)
+    const account = await query('SELECT id, version, email_verified_at FROM accounts WHERE email=? AND deleted_at IS NULL', email).first()
+    // Same response whether or not the account exists, so this page cannot be used to discover emails.
+    if (!account || account.email_verified_at) return verifyPage(email, 'That code is not valid. Request a new one.', 400)
+    if (submitted.get('resend')) {
+      await query('DELETE FROM email_codes WHERE account=? AND sent_at <= now() - interval \'60 seconds\'', account.id).run()
+      return sendCode(account.id, email)
+    }
+    const code = (submitted.get('code') || '').trim()
+    const stored = await query("UPDATE email_codes SET attempts=attempts+1 WHERE account=? AND expires_at>now() RETURNING code_hash, attempts", account.id).first()
+    if (!stored || stored.attempts > 5) return verifyPage(email, 'This code has expired. Request a new one.', 400)
+    if (!/^\d{6}$/.test(code) || !timingSafeEqual(Buffer.from(codeHash(account.id, code)), Buffer.from(stored.code_hash))) {
+      return verifyPage(email, `That code is not right. ${Math.max(0, 5 - stored.attempts)} attempts left.`, 400)
+    }
+    const nextRecovery = random()
+    await query('UPDATE accounts SET email_verified_at=now(), recovery_hash=? WHERE id=?', digest(nextRecovery), account.id).run()
+    await query('DELETE FROM email_codes WHERE account=?', account.id).run()
+    return recoveryPage(nextRecovery, await session(account.id, account.version))
   }
   async function handle(request, action, clientIp) {
     if (action === 'google' || action === 'google/callback') return request.method === 'GET' ? google(request, clientIp) : new Response('Method not allowed', { status: 405 })
@@ -186,6 +237,7 @@ export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = 
       }
       return redirect('')
     }
+    if (action === 'verify') return verifyEmail(request, clientIp)
     if (!Object.hasOwn(controls, action)) return new Response('Not found', { status: 404 })
     if (request.method === 'GET') return form(action)
     if (request.method !== 'POST' || request.headers.get('origin') !== new URL(request.url).origin) return new Response('Forbidden', { status: 403 })
@@ -227,6 +279,7 @@ export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = 
         if (hashVersion(account.password) !== 's2') {
           await query('UPDATE accounts SET password=? WHERE id=? AND password=?', await makeHash(password), account.id, account.password).run()
         }
+        if (mailer && !account.email_verified_at) return await sendCode(account.id, email)
         return redirect(await session(account.id, account.version))
       }
       const nextRecovery = random()
@@ -234,8 +287,10 @@ export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = 
       if (action === 'sign-up') {
         const id = randomUUID()
         const hash = await makeHash(password)
-        const saved = await query('INSERT INTO accounts (id,email,password,recovery_hash,version) VALUES (?,?,?,?,?) ON CONFLICT(email) DO NOTHING', id, email, hash, digest(nextRecovery), version).run()
+        const saved = await query(`INSERT INTO accounts (id,email,password,recovery_hash,version,email_verified_at) VALUES (?,?,?,?,?,CASE WHEN ?::boolean THEN NULL ELSE now() END)
+          ON CONFLICT(email) DO NOTHING`, id, email, hash, digest(nextRecovery), version, Boolean(mailer)).run()
         if (!saved.meta.changes) return retry('An account with that email already exists. Sign in or recover it.', 409)
+        if (mailer) return await sendCode(id, email)
         return recoveryPage(nextRecovery, await session(id, version))
       }
       if (!account || !tokenPattern.test(recovery) || !timingSafeEqual(Buffer.from(digest(recovery)), Buffer.from(account.recovery_hash))) {

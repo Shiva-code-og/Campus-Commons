@@ -4,6 +4,7 @@ import { opportunityAdmin, opportunityApi } from './opportunities.js'
 import { growthApi } from './growth.js'
 import { campusApi } from './campuses.js'
 import { workspaceFiles } from './workspace-files.mjs'
+import { exportAccount, deleteAccount } from './account-lifecycle.mjs'
 
 export const categories = ['General', 'Casual', 'Achievements', 'Projects', 'Ideas', 'Looking for team', 'Resources', 'Opportunities']
 const fields = {
@@ -162,6 +163,17 @@ export async function api(request, db, env = {}, context) {
       if (!await query('SELECT id FROM profiles WHERE id=?', user).first()) throw new RequestError(403, 'Complete your profile first.')
       if (knownProfiles.size >= 20000) knownProfiles.clear()
       knownProfiles.add(user)
+    }
+    if (resource === 'account' && id === 'export' && method === 'GET') {
+      return new Response(JSON.stringify(await exportAccount(db, user), null, 2), { headers: {
+        'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+        'Content-Disposition': `attachment; filename="campus-commons-data-${new Date().toISOString().slice(0, 10)}.json"` } })
+    }
+    if (resource === 'account' && id === 'delete' && method === 'POST') {
+      if ((await body(request, 500))?.confirm !== 'DELETE') throw new RequestError(400, 'Type DELETE to confirm.')
+      try { await deleteAccount(db, user) } catch (error) { if (error.status) throw new RequestError(error.status, error.message); throw error }
+      return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store',
+        'Set-Cookie': '__Host-campus_session=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax' } })
     }
     if (resource === 'moderation') {
       if (!moderator(user, env)) throw new RequestError(403, 'Moderator access required.')

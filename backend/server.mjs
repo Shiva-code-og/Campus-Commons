@@ -58,11 +58,28 @@ if (supabaseKey?.startsWith('sb_secret_')) throw new Error('Use the Supabase pub
 const supabaseAuth = process.env.SUPABASE_URL && supabaseKey ? { url: httpsOrigin(process.env.SUPABASE_URL), key: supabaseKey } : null
 const push = pushService(DB, { subject: process.env.PUSH_CONTACT || 'mailto:admin@campus-commons.invalid' })
 const sendPush = (students, payload) => push.send(students, payload).catch(() => console.warn('Push delivery failed.'))
-const account = accounts(DB, { signupOpen, publicOrigin: appOrigin || origin, supabase: supabaseAuth })
+// Email verification codes via Brevo's free transactional API (300 emails/day). Off unless both settings exist.
+const mailer = process.env.BREVO_API_KEY && process.env.EMAIL_FROM ? async (to, code) => {
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: { 'api-key': process.env.BREVO_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      sender: { email: process.env.EMAIL_FROM, name: process.env.EMAIL_FROM_NAME || 'Campus Commons' }, to: [{ email: to }],
+      subject: `${code} is your Campus Commons code`,
+      textContent: `Your Campus Commons verification code is ${code}. It expires in 15 minutes. If you didn't sign up, ignore this email.`,
+      htmlContent: `<div style="font-family:Arial,sans-serif;max-width:420px;margin:auto;padding:24px;color:#161a27">
+        <h2 style="margin:0 0 12px">Verify your email</h2><p>Enter this code in Campus Commons:</p>
+        <p style="font-size:32px;font-weight:700;letter-spacing:8px;background:#eceffd;color:#3d4fd1;padding:14px;text-align:center;border-radius:12px">${code}</p>
+        <p style="color:#5a6072;font-size:13px">It expires in 15 minutes. If you didn't create an account, you can ignore this email.</p></div>`,
+    }),
+  })
+  if (!response.ok) throw new Error('Email delivery failed: ' + response.status)
+} : null
+const account = accounts(DB, { signupOpen, publicOrigin: appOrigin || origin, supabase: supabaseAuth, mailer })
 const aiSettings = createAiSettings(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')
 const drafts = aiDrafts()
 const contentTypes = new Map([
-  ['/', 'text/html'], ['/styles.css', 'text/css'], ['/favicon.svg', 'image/svg+xml'], ['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', 'text/javascript'],
+  ['/', 'text/html'], ['/styles.css', 'text/css'], ['/favicon.svg', 'image/svg+xml'], ['/privacy.html', 'text/html'], ['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', 'text/javascript'],
   ...['icon-192.png', 'icon-512.png', 'maskable-512.png', 'apple-touch-icon.png'].map(icon => ['/icons/' + icon, 'image/png']),
   ['/vendor/inter-latin.woff2', 'font/woff2'],
   ['/vendor/manrope-latin.woff2', 'font/woff2'],

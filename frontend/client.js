@@ -730,6 +730,28 @@ async function studentProfile() {
     </div></div>`)
   profileCalendar(student.id)
 }
+async function accountPage() {
+  show(`<section class="hero"><h1>Account</h1><p>Your data, your choice. <a href="/privacy.html">Read how Campus Commons handles your data</a>.</p></section>
+    <div class="stack">
+      <section class="panel account-row"><div><h2>Download my data</h2>
+        <p class="muted">A file with your profile, posts, comments, messages you sent, connections, teams, applications and notifications.</p></div>
+        <a class="button" href="/api/account/export" download>Download (.json)</a></section>
+      <section class="panel account-row danger-zone"><div><h2>Delete my account</h2>
+        <p class="muted">Permanently erases your profile, posts, comments, messages, photos, connections and applications, and signs you out everywhere.
+        Things other students rely on, like tasks you added to a team, stay but show as “Deleted student”. If you lead a team with other members, hand it over first.</p></div>
+        <button class="danger" id="delete-account">Delete account</button></section>
+    </div>`)
+  app.querySelector('#delete-account').addEventListener('click', () => {
+    openDialog('Delete your account?', `<form class="stack"><p>This cannot be undone. Download your data first if you want a copy.</p>
+      <label>Type <b>DELETE</b> to confirm<input name="confirm" autocomplete="off" required pattern="DELETE"></label>
+      <div><button class="danger">Permanently delete my account</button></div><p class="error" role="alert"></p></form>`)
+    submit(modal.querySelector('form'), async form => {
+      await api('account/delete', 'POST', { confirm: form.get('confirm') })
+      location.replace('/?deleted=1')
+    })
+  })
+}
+
 let moderationBound = false
 async function moderation() {
   const { reports, suspended } = await api('moderation')
@@ -848,6 +870,7 @@ try {
   if (!session.signedIn) {
     document.body.classList.add('public-theme')
     app.classList.add('welcome')
+    if (params.get('deleted') === '1') setTimeout(() => notify('Your account has been deleted.'), 300)
     const joinHref = session.signupOpen === false ? signIn : '/account/sign-up'
     const joinLabel = session.signupOpen === false ? 'Sign in' : 'Create a student account'
     nav.innerHTML = `<div class="lp-links"><a href="#features">Features</a><a href="#how">How it works</a></div>
@@ -885,7 +908,7 @@ try {
       <a class="button" href="${joinHref}">${joinLabel}</a>
     </div></div></section>
     <footer class="lp-footer"><div class="lp-inner"><span>© 2026 Campus Commons · Built by students, for students</span>
-      <nav aria-label="Account"><a href="${signIn}">Sign in</a><a href="/account/sign-up">Create account</a><a href="/account/recover">Recover account</a></nav></div></footer>`)
+      <nav aria-label="Account"><a href="/privacy.html">Privacy</a><a href="${signIn}">Sign in</a><a href="/account/sign-up">Create account</a><a href="/account/recover">Recover account</a></nav></div></footer>`)
   } else {
     realtime = session.profile && session.realtime
       ? import('/vendor/socket.io.js').then(({ io }) => io(session.socketOrigin || undefined, {
@@ -923,7 +946,8 @@ try {
     nav.innerHTML =
       `${session.platformOperator ? `<a href="/?page=operations" ${page === 'operations' ? 'aria-current="page"' : ''}>Background jobs</a>` : ''}
       <button type="button" id="install-app" class="install-app" ${installPrompt ? '' : 'hidden'}>Install app</button>
-      <a href="/?page=ai-settings" ${page === 'ai-settings' ? 'aria-current="page"' : ''}>AI settings</a><a href="${signOut}" target="_top">Sign out</a>`
+      <a href="/?page=ai-settings" ${page === 'ai-settings' ? 'aria-current="page"' : ''}>AI settings</a>
+      <a href="/?page=account" ${page === 'account' ? 'aria-current="page"' : ''}>Account</a><a href="${signOut}" target="_top">Sign out</a>`
     const drawerAccount = document.querySelector('.nav-account')
     if (drawerAccount) {
       for (const item of nav.children) {
@@ -935,7 +959,8 @@ try {
     for (const control of document.querySelectorAll('.install-app')) control.addEventListener('click', installApp)
     showPageSkeleton()
     document.body.classList.remove('app-starting')
-    if (page === 'moderation') await moderation()
+    if (page === 'account') await accountPage()
+    else if (page === 'moderation') await moderation()
     else if (page === 'operations') await operations()
     else if (page === 'ai-settings') await aiSettings()
     else if (!session.profile || page === 'edit') editProfile(session.profile)
