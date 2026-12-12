@@ -33,6 +33,12 @@ jobs:
             exit 1
           fi
 
+      # The database URL verifies Supabase's certificate with backend/supabase-ca.crt (sslrootcert), so check out the repo.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: backend/supabase-ca.crt
+          sparse-checkout-cone-mode: false
+
       - name: Install PostgreSQL 17 client
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
@@ -43,6 +49,7 @@ jobs:
           /usr/lib/postgresql/17/bin/pg_dump --version
 
       - name: Dump and encrypt
+        working-directory: backend
         env:
           DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
@@ -64,12 +71,13 @@ jobs:
           gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
             --output "campus-backup-$stamp.dump.gpg" backup.dump 3<<<"$BACKUP_PASSPHRASE"
           shred -u backup.dump
-          echo "BACKUP_FILE=campus-backup-$stamp.dump.gpg" >> "$GITHUB_ENV"
+          echo "BACKUP_NAME=campus-backup-$stamp.dump.gpg" >> "$GITHUB_ENV"
+          echo "BACKUP_FILE=backend/campus-backup-$stamp.dump.gpg" >> "$GITHUB_ENV"
           echo "Backup created: $(stat -c %s campus-backup-$stamp.dump.gpg) bytes (encrypted)."
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.BACKUP_FILE }}
+          name: ${{ env.BACKUP_NAME }}
           path: ${{ env.BACKUP_FILE }}
           retention-days: 30
           if-no-files-found: error
