@@ -1,7 +1,7 @@
 import { copyFile, mkdir } from 'node:fs/promises'
 
 const files = [
-  ...['index.html', 'client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'motion.js', 'styles.css'].map(file => [file, file]),
+  ...['index.html', 'client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'motion.js', 'styles.css', 'favicon.svg'].map(file => [file, file]),
   ['node_modules/gsap/dist/gsap.min.js', 'vendor/gsap.js'],
   ['node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', 'vendor/inter-latin.woff2'],
   ['node_modules/@fontsource-variable/inter/LICENSE', 'vendor/inter-license.txt'],

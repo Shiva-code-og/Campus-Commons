@@ -23,7 +23,7 @@ const switchLink = {
   recover: '<p class="account-switch">Remembered it? <a href="/account/sign-in">Back to sign in</a></p>',
 }
 const showcase = `<aside class="account-showcase" aria-hidden="true">
-  <div class="account-art"><span class="art-orbit art-orbit-a"><i></i></span><span class="art-orbit art-orbit-b"><i></i></span><span class="art-core">✳</span></div>
+  <div class="account-art"><span class="art-orbit art-orbit-a"><i></i></span><span class="art-orbit art-orbit-b"><i></i></span><span class="art-core art-logo"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#3D4FD1"/><path d="M43.5 21.3A15.5 15.5 0 1 0 43.5 42.7" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><circle cx="43.5" cy="21.3" r="5" fill="#E77F5D"/><circle cx="43.5" cy="42.7" r="5" fill="#fff"/><circle cx="31" cy="32" r="4.2" fill="#fff"/></svg></span></div>
   <h2>Build something with the people around you.</h2>
   <ul><li>Find teammates by skills and interests</li><li>Private workspaces with chat, tasks and files</li><li>Hackathons and opportunities from your campus</li></ul>
 </aside>`
@@ -48,9 +48,9 @@ async function verify(password, hash) {
 }
 function page(title, content, status = 200, headers = {}, subtitle = '') {
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>${html(title)} · Campus Commons</title><link rel="stylesheet" href="/styles.css"></head>
+    <title>${html(title)} · Campus Commons</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/styles.css"></head>
     <body class="public-theme account-page"><main class="account-layout">
-    <section class="account-form-side"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✳</span>Campus Commons</a>
+    <section class="account-form-side"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#3D4FD1"/><path d="M43.5 21.3A15.5 15.5 0 1 0 43.5 42.7" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><circle cx="43.5" cy="21.3" r="5" fill="#E77F5D"/><circle cx="43.5" cy="42.7" r="5" fill="#fff"/><circle cx="31" cy="32" r="4.2" fill="#fff"/></svg></span>Campus Commons</a>
     <div class="account-card"><h1>${html(title)}</h1>${subtitle ? `<p class="account-subtitle">${html(subtitle)}</p>` : ''}${content}</div></section>
     ${showcase}</main></body></html>`,
   { status, headers: {

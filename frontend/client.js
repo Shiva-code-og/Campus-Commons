@@ -313,14 +313,41 @@ async function compose() {
   const current = params.get('category')
   const {institutions} = await api('campuses')
   const campuses = institutions.filter(campus=>campus.state==='approved' && campus.membership==='verified')
-  openDialog('Create a post', `<form id="compose" class="stack">
-    <label>Category<select name="category">${session.categories.map(category => `<option ${category === current ? 'selected' : ''}>${safe(category)}</option>`).join('')}</select></label>
-    ${campuses.length ? `<label>Audience<select name="institution">${campuses.map(campus=>`<option value="${safe(campus.id)}">${safe(campus.name)} · verified campus only</option>`).join('')}
-      <option value="">All signed-in members</option></select></label>` : ''}
-    <label>Post<textarea name="body" maxlength="4000" required placeholder="What would you like to share?"></textarea></label>
-    <label>Attachment link (optional)<input type="url" name="attachment" maxlength="1000" placeholder="https://"></label>
-    <label>Or attach an image<input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif"></label>
-    <div class="actions"><button class="primary">Publish post</button></div><p class="error" role="alert"></p></form>`)
+  const me = session.profile || {}
+  const chosen = current && session.categories.includes(current) ? current : session.categories[0]
+  openDialog('Create a post', `<form id="compose" class="composer">
+    <div class="composer-author">${me.photo ? `<img class="avatar" src="${safe(me.photo)}" alt="">` : `<span class="avatar">${safe(String(me.name || '?').trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase())}</span>`}
+      <div><strong>${safe(me.name || 'You')}</strong>${campuses.length ? `<select name="institution" class="composer-audience" aria-label="Audience">
+        <option value="">🌐 All members</option>${campuses.map(campus => `<option value="${safe(campus.id)}">🎓 ${safe(campus.name)} only</option>`).join('')}</select>`
+        : '<small>Visible to all members</small>'}</div></div>
+    <div class="composer-categories" role="radiogroup" aria-label="Category">${session.categories.map(category => `<label class="composer-chip">
+      <input type="radio" name="category" value="${safe(category)}" ${category === chosen ? 'checked' : ''}><span>${safe(category)}</span></label>`).join('')}</div>
+    <textarea name="body" maxlength="4000" required rows="5" class="composer-text" placeholder="Share what you're building, ask for help, or find teammates…"></textarea>
+    <div class="composer-preview" hidden><img alt="Selected image"><button type="button" class="composer-remove" aria-label="Remove image">✕</button></div>
+    <label class="composer-link" hidden><span class="sr-only">Link</span><input type="url" name="attachment" maxlength="1000" placeholder="Paste a link (https://…)"></label>
+    <input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+    <div class="composer-bar"><div class="composer-tools">
+      <button type="button" class="chat-tool" data-tool="image" title="Add an image" aria-label="Add an image"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg></button>
+      <button type="button" class="chat-tool" data-tool="link" title="Add a link" aria-label="Add a link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg></button></div>
+      <span class="composer-count" aria-live="polite">0 / 4000</span><button class="primary">Post</button></div>
+    <p class="error" role="alert"></p></form>`)
+  const composer = modal.querySelector('#compose')
+  const text = composer.elements.body, fileInput = composer.elements.image
+  const preview = composer.querySelector('.composer-preview'), linkField = composer.querySelector('.composer-link')
+  text.addEventListener('input', () => { composer.querySelector('.composer-count').textContent = `${text.value.length} / 4000` })
+  composer.querySelector('[data-tool="image"]').addEventListener('click', () => fileInput.click())
+  composer.querySelector('[data-tool="link"]').addEventListener('click', () => { linkField.hidden = !linkField.hidden; if (!linkField.hidden) linkField.querySelector('input').focus() })
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0]
+    if (!file) return
+    if (file.size > 256 * 1024) { fileInput.value = ''; notify('Choose an image under 256 KB.'); return }
+    URL.revokeObjectURL(preview.querySelector('img').src)
+    preview.querySelector('img').src = URL.createObjectURL(file)
+    preview.hidden = false
+    linkField.hidden = true; linkField.querySelector('input').value = ''
+  })
+  composer.querySelector('.composer-remove').addEventListener('click', () => { fileInput.value = ''; preview.hidden = true })
+  text.focus()
   submit(modal.querySelector('form'), async form => {
     const image = form.get('image')
     if (image.size && form.get('attachment').trim()) throw new Error('Choose one attachment.')

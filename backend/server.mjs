@@ -54,7 +54,7 @@ const account = accounts(DB)
 const aiSettings = createAiSettings(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')
 const drafts = aiDrafts()
 const contentTypes = new Map([
-  ['/', 'text/html'], ['/styles.css', 'text/css'],
+  ['/', 'text/html'], ['/styles.css', 'text/css'], ['/favicon.svg', 'image/svg+xml'],
   ['/vendor/inter-latin.woff2', 'font/woff2'],
   ['/vendor/manrope-latin.woff2', 'font/woff2'],
   ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js'].map(file => ['/' + file, 'text/javascript']),
