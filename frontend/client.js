@@ -621,18 +621,26 @@ async function studentProfile() {
 }
 async function network() {
   const { connections } = await api('connections')
-  const groups = [
-    ['Incoming requests', item => item.status === 'pending' && item.sender !== session.profile.id],
-    ['Sent requests', item => item.status === 'pending' && item.sender === session.profile.id],
-    ['My connections', item => item.status === 'accepted'],
+  const me = session.profile.id
+  const tabs = [
+    ['connections', 'Connections', item => item.status === 'accepted', 'No connections yet', 'Find students who share your skills and interests, then send them a request.'],
+    ['requests', 'Requests', item => item.status === 'pending' && item.sender !== me, 'No pending requests', 'When someone wants to connect with you, it shows up here.'],
+    ['sent', 'Sent', item => item.status === 'pending' && item.sender === me, 'No sent requests', 'Requests you send stay here until the other student responds.'],
   ]
+  const counts = Object.fromEntries(tabs.map(([key, , filter]) => [key, connections.filter(filter).length]))
+  const view = tabs.some(([key]) => key === params.get('view')) ? params.get('view') : counts.requests ? 'requests' : 'connections'
+  const [, , filter, emptyTitle, emptyText] = tabs.find(([key]) => key === view)
+  const list = connections.filter(filter)
+  const initials = name => String(name || '?').trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
   show(`<section class="hero"><h1>My network</h1><p>Manage your requests and keep track of your student connections.</p></section>
-    <div class="stack">${groups.map(([title, filter]) => {
-      const list = connections.filter(filter)
-      return `<section class="panel stack"><h2>${title}</h2>${list.length ? list.map(student => `<div class="heading"><div>
-        <a href="/?page=profile&id=${part(student.id)}"><strong>${safe(student.name)}</strong></a><p class="muted">${safe(student.college)}</p></div>
-        <div class="actions">${connectionActions(student, student)}</div></div>`).join('') : '<p class="muted">Nothing here yet.</p>'}</section>`
-    }).join('')}</div>`)
+    <nav class="subnav" aria-label="Network">${tabs.map(([key, label]) => `<a class="button" href="/?page=network&view=${key}" ${key === view ? 'aria-current="page"' : ''}>
+      ${label}${counts[key] ? ` <span class="count-pill${key === 'requests' ? ' is-alert' : ''}">${counts[key]}</span>` : ''}</a>`).join('')}</nav>
+    ${list.length ? `<div class="network-grid">${list.map(student => `<article class="network-card">
+      <a class="network-person" href="/?page=profile&id=${part(student.id)}"><span class="avatar network-avatar" aria-hidden="true">${safe(initials(student.name))}</span>
+        <span><strong>${safe(student.name)}</strong><small>${safe(student.college)}</small></span></a>
+      <div class="actions">${view === 'connections' ? `<a class="button primary" href="/?page=messages&id=${part(student.id)}&kind=direct">Message</a>` : ''}
+        ${connectionActions(student, student)}</div></article>`).join('')}</div>`
+      : `<section class="empty-state"><h2>${emptyTitle}</h2><p class="muted">${emptyText}</p><a class="button primary" href="/?page=people">Discover students</a></section>`}`)
 }
 
 app.addEventListener('click', async event => {

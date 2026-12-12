@@ -84,16 +84,60 @@ function greenhouseSources(env) {
   }))
 }
 
+// Unstop has no official API, but its robots.txt allows automated access to /api/public/. We keep only the listing
+// summary (title, company, deadline, stipend, skills, short excerpt) and send students to Unstop to read and apply.
+const unstopModes = { in_office: 'onsite', wfh: 'remote', remote: 'remote', work_from_home: 'remote', hybrid: 'hybrid' }
+const plain = html => String(html || '').replace(/<(?:br|\/p|\/li|\/h\d)[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ')
+  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"')
+  .replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim()
+export function unstopListing(item, today = new Date().toISOString().slice(0, 10)) {
+  const url = String(item?.seo_url || item?.public_url || '')
+  const deadline = String(item?.regnRequirements?.end_regn_dt || item?.end_date || '').slice(0, 10)
+  const organization = String(item?.organisation?.name || '').trim()
+  if (!item?.title || !organization || !/^https:\/\/unstop\.com\/internships\//.test(url) || !/^\d{4}-\d{2}-\d{2}$/.test(deadline) || deadline < today) return null
+  const job = item.jobDetail || {}
+  const salary = job.paid_unpaid === 'paid' && job.show_salary ? Number(job.max_salary || job.min_salary) : null
+  const excerpt = plain(item.details).slice(0, 700)
+  return {
+    title: String(item.title).slice(0, 150), organization: organization.slice(0, 150), category: 'Internships',
+    description: (excerpt ? excerpt + (plain(item.details).length > 700 ? '…' : '') + '\n\n' : '') + 'Read the full listing and apply on Unstop.',
+    mode: unstopModes[job.type] || null, deadline,
+    location: [...new Set((item.locations || []).map(place => place?.city).filter(Boolean))].join(', ').slice(0, 140),
+    stipend: Number.isFinite(salary) && salary > 0 ? salary : null, currency: Number.isFinite(salary) && salary > 0 ? 'INR' : null,
+    skills: (item.required_skills || []).map(skill => skill?.skill_name || skill?.skill).filter(Boolean).slice(0, 12).join(','),
+    url,
+  }
+}
+function unstopSources(env) {
+  if (env.OPPORTUNITY_UNSTOP !== 'true') return []
+  return [{
+    label: 'Unstop · internships', publish: env.OPPORTUNITY_UNSTOP_AUTOPUBLISH !== 'false',
+    async load() {
+      const listings = []
+      for (const page of [1, 2]) {
+        const url = new URL('https://unstop.com/api/public/opportunity/search-result')
+        url.search = new URLSearchParams({ opportunity: 'internships', page: String(page), per_page: '30', oppstatus: 'open' })
+        const result = await getJson(url, { 'User-Agent': 'CampusCommonsBot/1.0 (student community; links back to Unstop)', Accept: 'application/json' })
+        const items = result?.data?.data
+        if (!Array.isArray(items)) throw new Error('Unexpected Unstop response')
+        listings.push(...items.map(item => unstopListing(item)).filter(Boolean))
+        if (items.length < 30) break
+      }
+      return listings
+    },
+  }]
+}
+
 export function ingestGitHub(db,env,options={}) {
   return runSources(db,env,githubSources(env),options)
 }
 
 export function ingestOpportunities(db,env,options={}) {
-  return runSources(db,env,[...githubSources(env),...greenhouseSources(env)],options)
+  return runSources(db,env,[...githubSources(env),...greenhouseSources(env),...unstopSources(env)],options)
 }
 
 export function scheduleOpportunityIngestion(db, env) {
-  if (!configuredRepos(env).length && !greenhouseBoards(env).length) return
+  if (!configuredRepos(env).length && !greenhouseBoards(env).length && env.OPPORTUNITY_UNSTOP !== 'true') return
   const tick = () => ingestOpportunities(db,env,{scheduled:true}).catch(() => console.error('Scheduled opportunity import failed.'))
   tick()
   const interval = setInterval(tick, 60 * 60 * 1000).unref()

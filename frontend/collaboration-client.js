@@ -255,28 +255,52 @@ export async function collaboration(context) {
   }
   if (page === 'matching') {
     const { ai } = await api('matching')
-    show(`${title('Find collaborators', 'Search profiles of students from your college who opted into recommendations.')}
-      <div class="stack"><form class="panel stack" id="match-form">
-        <label>What are you looking for?<select name="mode"><option value="people">Collaborators</option><option value="team">Hackathon teammates</option></select></label>
-        ${area('prompt', 'Skills you need or project brief', 1800, true)}
-        ${text('covered', 'Skills your team already covers', 400)}
-        <div class="form-grid"><label>Current members<input name="members" type="number" min="1" max="25" value="1" required></label>
-        <label>Maximum team size<input name="capacity" type="number" min="2" max="25" value="4" required></label></div>
-        ${ai ? '<label><span><input type="checkbox" name="useAI"> Use Gemini to extract requirements from this brief</span></label>' :
-          empty('Skills search is available. AI extraction requires a configured provider.')}
-        ${button('Find students')}${error}</form><section class="stack" id="matching-results" aria-live="polite"></section></div>`)
+    const quick = ['React', 'Python', 'Machine learning', 'UI/UX design', 'Node.js', 'Flutter', 'Data analysis', 'IoT']
+    show(`${title('Find collaborators', 'Describe what you are building and get students ranked by how well their skills fill your gaps.')}
+      <div class="match-layout"><form class="panel stack match-form" id="match-form">
+        <div><p class="scheduler-label" id="match-mode">Looking for</p><div class="segmented" role="radiogroup" aria-labelledby="match-mode">
+          <label><input type="radio" name="mode" value="people" checked><span>Collaborators</span></label>
+          <label><input type="radio" name="mode" value="team"><span>Hackathon teammates</span></label></div></div>
+        <label>Skills you need or project brief<textarea name="prompt" maxlength="1800" required rows="4"
+          placeholder="e.g. Building an AI study planner for SIH. Need a React developer and someone who knows ML."></textarea></label>
+        <div class="chips quick-skills" aria-label="Add a skill">${quick.map(skill => `<button type="button" data-skill="${safe(skill)}">+ ${safe(skill)}</button>`).join('')}</div>
+        <div class="match-row">${text('covered', 'Skills your team already has', 400)}
+          <label>Members now<input name="members" type="number" min="1" max="25" value="1" required></label>
+          <label>Team size<input name="capacity" type="number" min="2" max="25" value="4" required></label></div>
+        ${ai ? '<label class="check"><span><input type="checkbox" name="useAI"> Use Gemini to read the brief and extract requirements</span></label>' : ''}
+        <div><button class="primary">Find students</button></div>${error}</form>
+        <aside class="panel match-tips"><h2>How matching works</h2><ol>
+          <li>We pull skills out of your brief${ai ? ' (optionally with Gemini)' : ''}.</li>
+          <li>Skills your team already has are skipped.</li>
+          <li>Students who opted into recommendations are ranked by the gaps they fill.</li></ol>
+          <p class="muted">${ai ? 'AI extraction is available.' : 'Tip: connect a Gemini key in AI settings for smarter extraction from long briefs.'}</p></aside></div>
+      <section class="stack" id="matching-results" aria-live="polite"></section>`)
     const results = app.querySelector('#matching-results')
-    submit(app.querySelector('#match-form'), async form => {
+    const matchForm = app.querySelector('#match-form')
+    matchForm.querySelector('.quick-skills').addEventListener('click', event => {
+      const chip = event.target.closest('[data-skill]')
+      if (!chip) return
+      const brief = matchForm.elements.prompt
+      if (!brief.value.toLowerCase().includes(chip.dataset.skill.toLowerCase())) brief.value = (brief.value.trim() ? brief.value.trim() + ', ' : '') + chip.dataset.skill
+      chip.setAttribute('aria-pressed', 'true')
+      brief.focus()
+    })
+    const initialsOf = name => String(name || '?').trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
+    submit(matchForm, async form => {
       const result = await api('matching', 'POST', { ...data(form), useAI: form.has('useAI') })
-      results.innerHTML = `<div class="panel"><h2>${result.ai ? 'Extracted requirements' : 'Search terms'}</h2>
-        <p>${safe(result.requirements.join(', ') || 'None found')}</p></div>
-        ${result.people.map(person => `<article class="panel">
-          <div class="heading"><div><h2>${safe(person.name)}</h2><p>${safe(person.skills || person.college)}</p></div>
-          ${link(url('profile', person.id), 'View profile')}</div>
-          <p>${person.matched.length ? 'Matched ' + safe(person.matched.join(', ')) : 'Similar project or skills background'}</p>
-          <div class="actions"><button data-feedback="yes" data-person="${safe(person.id)}">Helpful</button>
-          <button data-feedback="no" data-person="${safe(person.id)}">Not helpful</button></div></article>`).join('') ||
-          empty('No available students match these requirements.')}`
+      results.innerHTML = `<div class="match-summary"><span class="muted">${result.ai ? 'Gemini extracted' : 'Searching for'}</span>
+        ${result.requirements.length ? result.requirements.map(skill => `<span class="badge">${safe(skill)}</span>`).join('') : '<span class="muted">no specific skills</span>'}
+        <span class="muted">· ${result.people.length} ${result.people.length === 1 ? 'student' : 'students'} found</span></div>
+        ${result.people.length ? `<div class="match-grid">${result.people.map(person => `<article class="panel match-card">
+          <div class="network-person"><span class="avatar network-avatar" aria-hidden="true">${safe(initialsOf(person.name))}</span>
+            <span><strong>${safe(person.name)}</strong><small>${safe(person.college || '')}</small></span></div>
+          <div class="chips">${person.matched.length ? person.matched.map(skill => `<span class="badge">✓ ${safe(skill)}</span>`).join('') : '<span class="muted">Similar project or skills background</span>'}</div>
+          ${person.skills ? `<p class="muted match-skills">${safe(person.skills)}</p>` : ''}
+          <div class="actions">${link(url('profile', person.id), 'View profile')}
+            <button data-feedback="yes" data-person="${safe(person.id)}" aria-label="Helpful match">👍</button>
+            <button data-feedback="no" data-person="${safe(person.id)}" aria-label="Not a good match">👎</button></div></article>`).join('')}</div>`
+          : `<section class="empty-state"><h2>No matches yet</h2><p class="muted">Try fewer or broader skills, or browse everyone in Discover.</p>${link(url('people'), 'Open Discover')}</section>`}`
+      results.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
     results.addEventListener('click', async event => {
       const control = event.target.closest('[data-feedback]')
@@ -384,8 +408,9 @@ export async function collaboration(context) {
         const clock = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
         workspaceShell(team, teams.filter(space => space.private_workspace), section,
           `<div class="community-details stack">${owner ? '<div><button class="primary" id="schedule-meeting">Schedule meeting</button></div>' : ''}
-          ${meetings.map(meeting => `<section class="panel stack"><h2>${safe(meeting.title)}</h2>
-            <p class="muted">${safe(clock.format(new Date(meeting.starts)))} – ${safe(clock.format(new Date(meeting.ends)))}</p>
+          ${meetings.map(meeting => `<section class="panel stack meeting-card"><div class="meeting-head">
+            <span class="date-tile"><small>${safe(new Date(meeting.starts).toLocaleDateString(undefined, { month: 'short' }))}</small><b>${new Date(meeting.starts).getDate()}</b></span>
+            <div><h2>${safe(meeting.title)}</h2><p class="muted">${safe(clock.format(new Date(meeting.starts)))} – ${safe(new Date(meeting.ends).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</p></div></div>
             ${meeting.agenda ? `<p class="preserve">${safe(meeting.agenda)}</p>` : ''}
             <div class="actions">
             ${meeting.url ? `<a class="button" href="${safe(meeting.url)}" target="_blank" rel="noopener noreferrer">Open meeting link</a>` : ''}
@@ -394,16 +419,73 @@ export async function collaboration(context) {
             ${owner ? `<button data-cancel-meeting="${safe(meeting.id)}">Cancel meeting</button>` : ''}</div></section>`).join('') ||
             '<section class="panel"><h2>No upcoming meetings</h2><p class="muted">Scheduled meetings appear here in your local time.</p></section>'}</div>`,
           '', '', { ...channels, members })
-        app.querySelector('#schedule-meeting')?.addEventListener('click', () => dialog('Schedule meeting',
-          text('title', 'Meeting title', 120, true) + area('agenda', 'Agenda', 2000) +
-          '<label>Starts in your local time<input name="starts" type="datetime-local" required></label>' +
-          '<label>Ends in your local time<input name="ends" type="datetime-local" required></label>' +
-          text('url', 'External meeting link (optional)', 500), 'Schedule meeting', async fields => {
-            const starts = new Date(fields.starts).toISOString()
-            const ends = new Date(fields.ends).toISOString()
-            await api(meetingPath, 'POST', { ...fields, starts, ends })
-            reload()
-          }))
+        app.querySelector('#schedule-meeting')?.addEventListener('click', () => {
+          dialog('Schedule meeting', text('title', 'Meeting title', 120, true) +
+            `<div class="scheduler"><div class="scheduler-calendar" id="sched-calendar"></div>
+              <div class="scheduler-side"><p class="scheduler-label">Start time</p><div class="scheduler-slots" id="sched-slots"></div>
+              <p class="scheduler-label">Duration</p><div class="scheduler-durations" id="sched-durations">
+              ${[[30,'30 min'],[60,'1 hour'],[90,'1.5 hours'],[120,'2 hours']].map(([minutes,label]) => `<button type="button" data-duration="${minutes}" aria-pressed="${minutes === 60}">${label}</button>`).join('')}</div></div></div>
+            <p class="scheduler-summary" id="sched-summary" role="status">Pick a day and a start time.</p>
+            <input type="hidden" name="starts" required><input type="hidden" name="ends" required>` +
+            area('agenda', 'Agenda (optional)', 2000) + text('url', 'Meeting link (optional, e.g. Google Meet)', 500), 'Schedule meeting', async fields => {
+              if (!fields.starts) throw new Error('Pick a day and a start time.')
+              await api(meetingPath, 'POST', { ...fields })
+              reload()
+            })
+          const form = modal.querySelector('form')
+          const today = new Date(); today.setHours(0, 0, 0, 0)
+          let month = new Date(today.getFullYear(), today.getMonth(), 1)
+          let day = null, time = null, duration = 60
+          const calendar = form.querySelector('#sched-calendar'), slots = form.querySelector('#sched-slots')
+          const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+          const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+          const startOf = () => day && time !== null ? new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(time / 60), time % 60) : null
+          function update() {
+            const start = startOf()
+            const end = start && new Date(start.getTime() + duration * 60000)
+            form.elements.starts.value = start ? start.toISOString() : ''
+            form.elements.ends.value = end ? end.toISOString() : ''
+            form.querySelector('#sched-summary').textContent = start
+              ? `${dayFormat.format(start)} · ${timeFormat.format(start)} – ${timeFormat.format(end)} (your local time)` : 'Pick a day and a start time.'
+          }
+          function drawCalendar() {
+            const first = (month.getDay() + 6) % 7
+            const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
+            const cells = Array.from({ length: first }, () => '<span></span>').concat(Array.from({ length: days }, (_, index) => {
+              const date = new Date(month.getFullYear(), month.getMonth(), index + 1)
+              const past = date < today
+              return `<button type="button" data-day="${index + 1}" ${past ? 'disabled' : ''} aria-pressed="${Boolean(day && date.getTime() === day.getTime())}"
+                class="${date.getTime() === today.getTime() ? 'is-today' : ''}">${index + 1}</button>`
+            }))
+            calendar.innerHTML = `<div class="scheduler-month"><button type="button" data-month="-1" aria-label="Previous month" ${month <= new Date(today.getFullYear(), today.getMonth(), 1) ? 'disabled' : ''}>‹</button>
+              <strong>${safe(month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</strong><button type="button" data-month="1" aria-label="Next month">›</button></div>
+              <div class="scheduler-grid">${['Mo','Tu','We','Th','Fr','Sa','Su'].map(name => `<abbr>${name}</abbr>`).join('')}${cells.join('')}</div>`
+          }
+          function drawSlots() {
+            const now = new Date()
+            slots.innerHTML = Array.from({ length: 33 }, (_, index) => 7 * 60 + index * 30).map(minutes => {
+              const sample = new Date(2000, 0, 1, Math.floor(minutes / 60), minutes % 60)
+              const gone = day && day.getTime() === today.getTime() && minutes <= now.getHours() * 60 + now.getMinutes()
+              return `<button type="button" data-time="${minutes}" ${gone ? 'disabled' : ''} aria-pressed="${time === minutes}">${safe(timeFormat.format(sample))}</button>`
+            }).join('')
+          }
+          form.addEventListener('click', event => {
+            const target = event.target.closest('button[type="button"]')
+            if (!target || target.disabled) return
+            if (target.dataset.month) { month = new Date(month.getFullYear(), month.getMonth() + Number(target.dataset.month), 1); drawCalendar() }
+            else if (target.dataset.day) {
+              day = new Date(month.getFullYear(), month.getMonth(), Number(target.dataset.day)); drawCalendar(); drawSlots()
+              if (time !== null && slots.querySelector(`[data-time="${time}"]`)?.disabled) time = null
+            }
+            else if (target.dataset.time) { time = Number(target.dataset.time); drawSlots() }
+            else if (target.dataset.duration) {
+              duration = Number(target.dataset.duration)
+              for (const option of form.querySelectorAll('[data-duration]')) option.setAttribute('aria-pressed', option === target)
+            }
+            update()
+          })
+          drawCalendar(); drawSlots()
+        })
         for (const control of app.querySelectorAll('[data-rsvp]')) {
           control.addEventListener('click', async () => {
             try {

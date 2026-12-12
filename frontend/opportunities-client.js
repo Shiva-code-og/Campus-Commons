@@ -157,8 +157,8 @@ export async function opportunities({app,params,show,api,safe,part,submit,openDi
   const {listings,categories,ai,admin,more}=await api(path()+'?'+new URLSearchParams(filters))
   const offset=Math.max(0,Number.parseInt(filters.offset,10)||0)
   display('Opportunity Hub','Find internships, hackathons, scholarships, and more.',`
-    <aside class="panel opportunity-source heading"><div><h2>Internships on Unstop</h2>
-      <p class="muted">Browse live listings on Unstop, or submit an individual listing link for review here.</p></div>
+    <aside class="panel opportunity-source heading"><div><h2>Internships from Unstop</h2>
+      <p class="muted">Open Unstop internships are added here automatically every few hours. Spotted one we missed? Submit its link.</p></div>
       <div class="actions"><a class="button" href="https://unstop.com/internships" target="_blank" rel="noopener noreferrer">Browse Unstop ↗</a>
       <button type="button" id="share-unstop">Submit an Unstop link</button></div></aside>
     <form class="panel opportunity-filters filter-panel" action="/"><input type="hidden" name="page" value="opportunities"><div class="filter-bar">
@@ -171,6 +171,10 @@ export async function opportunities({app,params,show,api,safe,part,submit,openDi
       <label>Stipend currency<input name="currency" maxlength="3" pattern="[A-Za-z]{3}" value="${safe(filters.currency || 'INR')}"></label>
       ${select('experience','Prior experience',['no'],filters.experience,'Any')}</div></details>
       <div class="actions">${control('Search')}${link(base,'Clear filters')}</div></form>
+    <nav class="category-tabs" aria-label="Categories">${['', ...categories].map(category => {
+      const next = { ...filters, category }; delete next.offset; if (!category) delete next.category
+      return `<a href="${safe(toBrowse(next))}" ${(filters.category || '') === category ? 'aria-current="page"' : ''}>${safe(category || 'All')}</a>`
+    }).join('')}</nav>
     <div class="actions"><button class="primary" id="new-opportunity">Submit an opportunity</button>
       ${ai?'<button id="natural-search">Search in plain language</button>':''}</div>
     <section id="opportunity-results" class="stack" aria-label="Listings">${list(listings,'No active opportunities match this search.')}
