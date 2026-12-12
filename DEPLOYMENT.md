@@ -51,3 +51,13 @@ pg_restore --dbname=service=campus-recovery --no-owner --no-acl --exit-on-error 
 ```
 
 The recovery profile must point to an empty, isolated recovery database. Inspect the archive contents, verify representative row counts and membership boundaries, and run smoke checks with authorized synthetic fixtures. Keep an independent backup for private object storage when it is enabled. Optional matching vectors can be regenerated from authorized source data. Never put production export files or provider credentials into the repository.
+
+## Running the campus pilot
+
+On the student sidebar, open **Campus pilot**. New students land here after saving their profile. Accounts listed in Render's existing `PLATFORM_ADMIN_IDS` can open **Pilot analytics** to review feedback and ambassador applications, publish challenges, and recognize student contributions. Accepting an ambassador application records the decision. Community moderation privileges still use the separate existing moderator configuration.
+
+Start with 10 to 20 invited students, including willing mentors and club representatives. Prepare genuine, permissioned showcases, resources, ideas, current opportunities, and project journals through the corresponding app sections. Publish recognitions with the student's permission and a public evidence link. Use the existing Growth moderation area to review reports and appeals. Expand to the early-adopter cohort after reviewing onboarding issues and moderator coverage.
+
+First-party analytics records the signed-in profile ID, feature name, and UTC date once per feature per day. The dashboard reports completed profiles, seven-day activity and feature adoption, accepted connections, project teams, reported applications, and exact-day 7 and 30 retention for registrations recorded after the update. Review the pilot targets of 70% profile completion, 35% day-7 retention, and 20% day-30 retention alongside student feedback and actual collaboration outcomes. Earlier accounts have no recorded registration date. The pilot works without a shared AI key.
+
+Before inviting the first cohort, verify delivery of a live message without refreshing and rehearse backup recovery against an isolated database. Track email ownership verification and account deletion as open production-readiness work. Review feedback and operating costs weekly, record what changed, and confirm moderator capacity before adding another campus.

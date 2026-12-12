@@ -57,7 +57,7 @@ const contentTypes = new Map([
   ['/', 'text/html'], ['/styles.css', 'text/css'],
   ['/vendor/inter-latin.woff2', 'font/woff2'],
   ['/vendor/manrope-latin.woff2', 'font/woff2'],
-  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'campuses-client.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js',
+  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js',
     'vendor/three.module.js', 'vendor/three.core.js'].map(file => ['/' + file, 'text/javascript']),
 ])
 const staticAssets = new Map()

@@ -131,7 +131,7 @@ export function accounts(db) {
       if (action === 'sign-up') {
         const id = randomUUID()
         const hash = await makeHash(password)
-        const saved = await query('INSERT INTO accounts VALUES (?,?,?,?,?) ON CONFLICT(email) DO NOTHING', id, email, hash, digest(nextRecovery), version).run()
+        const saved = await query('INSERT INTO accounts (id,email,password,recovery_hash,version) VALUES (?,?,?,?,?) ON CONFLICT(email) DO NOTHING', id, email, hash, digest(nextRecovery), version).run()
         if (!saved.meta.changes) return form(action, 'An account with that email already exists. Sign in or recover it.', 409)
         return recoveryPage(nextRecovery, await session(id, version))
       }

@@ -724,3 +724,16 @@ button[aria-busy="true"]::after {
   *, *::before, *::after { transition: none !important; }
   .loading-spinner, button[aria-busy="true"]::after, .skeleton-block, .workspace:has(#app[aria-busy="true"]) .masthead::after { animation: none; }
 }
+
+.pilot-table {
+  overflow-x: auto;
+}
+.pilot-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.pilot-table th,
+.pilot-table td {
+  padding: .55rem .75rem;
+  text-align: left;
+}

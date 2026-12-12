@@ -25,6 +25,7 @@ const navIcons = {
   workspaces: 'M4 4h16v16H4z M4 9h16 M9 9v11',
   opportunities: 'M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M10 12v2h4v-2',
   matching: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
+  pilot: 'M12 3v18 M3 12h18 M6 6l12 12 M18 6 6 18',
   growth: 'M4 19h16 M7 15v-4 M12 15V7 M17 15V4',
   messages: 'M4 5h16v12H9l-5 4z',
   notifications: 'M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 21h4',
@@ -38,7 +39,7 @@ function navIcon(key) {
 
 function workspaceNavigation() {
   const groups = [
-    ['Community', [['feed', 'Feed'], ['people', 'Discover'], ['campuses', 'Campuses'], ['network', 'Network']]],
+    ['Community', [['feed', 'Feed'], ['people', 'Discover'], ['campuses', 'Campuses'], ['network', 'Network'], ['pilot', 'Campus pilot']]],
     ['Build', [['projects', 'Projects'], ['workspaces', 'Workspaces'], ['hackathons', 'Hackathons'], ['opportunities', 'Opportunities'], ['matching', 'Matching'], ['growth', 'Growth']]],
     ['Personal', [['messages', 'Messages'], ['notifications', 'Updates'], ['saved', 'Saved'], ['profile', 'Profile']]],
   ]
@@ -284,7 +285,7 @@ function editProfile(existing) {
       if (picture) { draft.photo = await upload(picture); picture = undefined }
       if (coverPicture) { draft.cover = await uploadCover(coverPicture); coverPicture = undefined }
       await api('profile', 'PUT', draft)
-      location.assign(existing ? '/?page=profile' : '/')
+      location.assign(existing ? '/?page=profile' : '/?page=pilot')
     })
   }
   render()
@@ -700,6 +701,10 @@ try {
       const { campuses } = await import('/campuses-client.js')
       await campuses({app,params,show,api,safe,part,submit,openDialog,modal,notify})
     }
+    else if (page === 'pilot') {
+      const { pilot } = await import('/pilot-client.js')
+      await pilot({app,params,show,api,safe,part,submit,notify,operator:session.platformOperator})
+    }
     else if (page === 'growth') {
       const { growth } = await import('/growth-client.js')
       await growth({app,params,show,api,safe,part,submit,openDialog,modal,notify})
@@ -713,5 +718,8 @@ try {
       await collaboration({ app, params, page, show, api, safe, part, submit, openDialog, modal, notify, realtime })
     }
     else await feed()
+    if (session.profile && Object.hasOwn(navIcons, page)) {
+      api('pilot/activity', 'PUT', { feature: {saved:'feed',notifications:'messages'}[page] || page }).catch(() => {})
+    }
   }
 } catch (error) { show(empty(error.message || 'Campus Commons could not load. Reload to try again.')) }

@@ -1,3 +1,4 @@
+import { pilotApi } from './pilot.mjs'
 import { collaborationApi, indexProfile } from './collaboration.js'
 import { opportunityAdmin, opportunityApi } from './opportunities.js'
 import { growthApi } from './growth.js'
@@ -139,6 +140,7 @@ export async function api(request, db, env = {}, context) {
     if (resource === 'opportunities') {
       return await opportunityApi({ db, request, path, user, json, value, body, RequestError, env })
     }
+    if (resource === 'pilot') return await pilotApi({db,request,path,user,json,value,body,link,RequestError,env})
     if (resource === 'growth') return await growthApi({db,request,path,user,json,value,body,link,RequestError,env})
     if (resource === 'campuses') return await campusApi({db,request,path,user,json,value,body,RequestError,env})
     if (['hackathons', 'teams', 'invitations', 'messages', 'matching', 'notifications'].includes(resource)) {
