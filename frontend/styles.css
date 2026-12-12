@@ -1044,3 +1044,103 @@ dialog:has(.composer) { width: min(640px, calc(100% - 32px)); }
 .account-divider::before, .account-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .account-google { width: 100%; min-height: 48px; gap: 10px; background: var(--surface); border-color: var(--border-strong); font-weight: 650; }
 .account-google:hover { background: var(--raised); border-color: var(--border-strong); }
+
+/* ---------- Moderation ---------- */
+.mod-stats { margin-bottom: 8px; }
+.mod-heading { margin: 24px 0 12px; font-size: 1.15rem; }
+.mod-card { display: grid; gap: 12px; }
+.mod-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .88rem; }
+.mod-count { padding: 3px 9px; border-radius: 999px; background: var(--raised); font-weight: 700; font-size: .78rem; color: var(--muted); }
+.mod-count.is-hot { background: #fdecee; color: #a01e32; }
+.mod-content { margin: 0; padding: 12px 14px; border-left: 3px solid var(--border-strong); background: var(--raised); border-radius: 8px; }
+.post-report { margin-left: auto; color: var(--muted) !important; background: transparent !important; border-color: transparent !important; font-size: .82rem !important; }
+.post-report:hover { color: #a01e32 !important; }
+
+/* ---------- Install app and push notifications ---------- */
+.install-app { min-height: 36px; padding: .35rem .85rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); font-size: .86rem; }
+.push-card { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; background: linear-gradient(120deg, var(--accent-soft), var(--surface) 70%); border-color: var(--accent-line); }
+.push-card.is-on { background: var(--surface); border-color: var(--border); }
+.push-card h2 { margin: 0 0 2px; font-size: 1.02rem; }
+.push-card p { margin: 0; font-size: .9rem; }
+.push-card > div { flex: 1; min-width: 0; }
+.push-card button { flex: none; }
+.push-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--surface); font-size: 1.3rem; box-shadow: var(--shadow-sm); flex: none; }
+@media (max-width: 620px) { .push-card { flex-wrap: wrap; } .push-card button { width: 100%; } }
+
+/* ---------- Mobile: app-style layout (≤ 760px) ---------- */
+.mobile-tabs, .drawer-backdrop, .nav-account { display: none; }
+.workspace-menu svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.unread-dot { color: var(--accent); font-weight: 700; }
+@media (max-width: 760px) {
+  /* One compact top bar: menu, page title. Account links live in the drawer. */
+  .workspace .masthead { position: sticky; top: 0; z-index: 30; background: #ffffffeb; backdrop-filter: saturate(1.4) blur(10px); }
+  .workspace .header-inner { min-height: 56px; padding-block: 6px; flex-wrap: nowrap; }
+  .workspace #nav { display: none; }
+  .workspace-location { gap: 8px; min-width: 0; }
+  .workspace-location .workspace-section, .workspace-location .workspace-divider { display: none; }
+  .workspace-location strong { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .workspace-menu { width: 42px; min-height: 42px !important; padding: 0 !important; border-radius: 12px !important; }
+
+  /* Sidebar becomes a slide-in drawer. */
+  .workspace-sidebar { display: block !important; position: fixed !important; inset: 0 auto 0 0; z-index: 60; width: min(86vw, 320px); height: 100dvh !important;
+    overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border) !important; transform: translateX(-102%); transition: transform .25s var(--ease); box-shadow: var(--shadow-md); }
+  .workspace-sidebar.is-open { transform: none; }
+  .drawer-backdrop:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 55; background: #161a2766; }
+  body.drawer-open { overflow: hidden; }
+  .nav-account { display: grid; }
+  .nav-account > a, .nav-account > button { justify-content: flex-start; width: 100%; border: 0 !important; background: none; padding: 9px 12px; font-size: .95rem; color: var(--muted); text-decoration: none; font-weight: 650; min-height: 40px; border-radius: 8px; }
+  .nav-account > .install-app:not([hidden]) { color: var(--accent); background: var(--accent-soft); }
+
+  /* Bottom tab bar like a native app. */
+  .mobile-tabs { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; inset: auto 0 0 0; z-index: 40; background: #fffffff2; backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border); padding: 4px 4px max(6px, env(safe-area-inset-bottom)); }
+  .mobile-tabs a { position: relative; display: grid; justify-items: center; gap: 2px; padding: 6px 0 2px; color: var(--muted); text-decoration: none; font-size: .68rem; font-weight: 650; border-radius: 10px; }
+  .mobile-tabs a .nav-icon { width: 22px; height: 22px; }
+  .mobile-tabs a[aria-current] { color: var(--accent); }
+  .mobile-tabs small { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: #e5484d; color: #fff; font-size: .62rem; display: grid; place-items: center; }
+  .mobile-tabs small[hidden] { display: none; }
+  .workspace main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); padding-top: 18px; }
+  .workspace:has(.community-shell) .mobile-tabs { display: none; }
+
+  /* Content density for small screens. */
+  .workspace main .hero { padding-bottom: 12px; margin-bottom: 16px; }
+  .workspace main .hero h1 { font-size: 1.6rem; }
+  .workspace main .hero p { font-size: .92rem; }
+  .sidebar[aria-label="Post categories"], .category-tabs, .subnav { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .sidebar[aria-label="Post categories"]::-webkit-scrollbar { display: none; }
+  .sidebar[aria-label="Post categories"] a { flex: none; white-space: nowrap; }
+  .feed-heading { flex-wrap: wrap; gap: 12px; }
+  .post .actions button { min-height: 36px; padding: .3rem .7rem; font-size: .86rem; }
+  .filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px; }
+  .filter-bar > :first-child, .filter-bar .span-2 { grid-column: 1 / -1; }
+  .filter-panel > .actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .people-grid { padding: 8px; }
+  .people-grid .person { grid-template-columns: minmax(0, 1fr) !important; gap: 10px; padding: 14px; }
+  .people-grid .person > p.muted { display: none; }
+  .people-grid .person .button { width: 100%; }
+  .network-grid, .match-grid { grid-template-columns: 1fr; }
+  .lp-feature, .panel { padding: 16px; }
+  dialog { width: calc(100% - 20px) !important; max-height: 92dvh; padding: 18px; border-radius: 16px; }
+  .composer-categories { margin-inline: -2px; }
+
+  /* Messages: list first, then the conversation full screen. */
+  .community-shell:has(.community-no-thread) .community-sidebar { display: block; max-height: none; }
+  .community-shell:has(.community-no-thread) .community-main { display: none; }
+  .community-shell { height: 100dvh; }
+}
+@media (max-width: 760px) {
+  .community-shell:has(.community-no-thread) .community-sidebar { grid-row: 2 / -1; }
+  .community-composer { grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 4px; padding: 6px; margin-inline: 8px; }
+  .community-composer .chat-tool { width: 36px; min-height: 36px !important; }
+  .community-composer > button.primary { width: 44px; min-height: 44px !important; padding: 0 !important; border-radius: 50% !important; font-size: 0; gap: 0; }
+  .community-composer > button.primary svg { width: 20px; height: 20px; margin: 0; }
+  .community-composer textarea { font-size: 16px; min-height: 40px; }
+  .community-chat-actions { margin-inline: 8px; }
+}
+@media (max-width: 760px) {
+  .opportunity-source { padding: 12px 14px; gap: 8px; }
+  .opportunity-source h2 { font-size: 1rem; margin: 0; }
+  .opportunity-source p { display: none; }
+  .opportunity-source .actions { flex-wrap: nowrap; overflow-x: auto; }
+  .opportunity-source .actions .button, .opportunity-source .actions button { flex: none; min-height: 34px; padding: .3rem .75rem; font-size: .84rem; }
+}

@@ -2,7 +2,7 @@ let activeView
 let navigationInstalled = false
 
 export async function collaboration(context) {
-  const { app, params, page, show, safe, part, submit, openDialog, modal, notify, realtime, me } = context
+  const { app, params, page, show, safe, part, submit, openDialog, modal, notify, realtime, me, pushControls } = context
   activeView?.abort()
   const controller = new AbortController()
   activeView = controller
@@ -27,6 +27,13 @@ export async function collaboration(context) {
   const link = (href, label) => `<a class="button" href="${safe(href)}">${safe(label)}</a>`
   const reload = () => location.reload()
   const empty = message => `<p class="muted">${safe(message)}</p>`
+  const ago = value => {
+    const date = new Date(String(value).replace(' ', 'T') + (String(value).endsWith('Z') ? '' : 'Z'))
+    const minutes = Math.round((Date.now() - date) / 60000)
+    if (Number.isNaN(minutes)) return String(value)
+    return minutes < 1 ? 'Just now' : minutes < 60 ? minutes + 'm ago' : minutes < 1440 ? Math.round(minutes / 60) + 'h ago'
+      : minutes < 10080 ? Math.round(minutes / 1440) + 'd ago' : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  }
   const eventDate = value => {
     const date = new Date(String(value) + 'T00:00:00')
     if (Number.isNaN(date.valueOf())) return safe(value)
@@ -185,14 +192,15 @@ export async function collaboration(context) {
     }
     async function refreshUpdates() {
       const { notifications, unread } = await api('notifications')
-      show(`${title('Updates', 'Team and connection activity.')}<section class="panel stack">
+      show(`${title('Updates', 'Team and connection activity.')}<div id="push-card"></div><section class="panel stack">
         <div class="actions"><button id="notification-settings" type="button">Delivery preferences</button>
         ${unread ? '<button id="mark-updates" type="button">Mark all as read</button>' : ''}</div>
         ${notifications.map(item => `<article class="heading">
           <div><h2>${safe(descriptions[item.kind])} ${safe(item.label || 'a workspace')}</h2>
-          <p class="muted">${safe(item.created)}${item.seen ? '' : ' · Unread'}</p></div>
+          <p class="muted">${safe(ago(item.created))}${item.seen ? '' : ' · <b class="unread-dot">New</b>'}</p></div>
           ${link(item.kind.startsWith('team_') ? teamURL(item.subject) : url('network'), 'Open')}</article>`).join('') ||
           empty('You’re all caught up.')}</section>`)
+      pushControls?.render(app.querySelector('#push-card'))
       app.querySelector('#notification-settings').addEventListener('click', async () => {
         try {
           const { preferences } = await api('notifications/preferences')

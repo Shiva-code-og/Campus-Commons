@@ -113,7 +113,7 @@ export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = 
   async function activeSession(fingerprint) {
     if (!/^[a-f0-9]{64}$/.test(fingerprint)) return null
     return query(`SELECT a.id,s.expires FROM account_sessions s JOIN accounts a ON a.id=s.account AND a.version=s.version
-      WHERE s.token_hash=? AND s.expires>?`, fingerprint, now()).first()
+      WHERE s.token_hash=? AND s.expires>? AND a.suspended_at IS NULL`, fingerprint, now()).first()
   }
   async function session(id, version) {
     const token = random()
@@ -159,7 +159,8 @@ export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = 
     const result = response?.ok ? await response.json().catch(() => null) : null
     const email = String(result?.user?.email || '').trim().toLowerCase()
     if (!email || !result.user.email_confirmed_at || email.length > 254) return fail('Google did not confirm an email address for this account.')
-    let account = await query('SELECT id, version FROM accounts WHERE email=?', email).first()
+    let account = await query('SELECT id, version, suspended_at FROM accounts WHERE email=?', email).first()
+    if (account?.suspended_at) return fail('This account is suspended. Contact a campus administrator.')
     if (!account) {
       if (!signupOpen) return fail('New accounts are paused during the pilot. Ask an administrator for access.')
       const id = randomUUID(), version = randomUUID()
@@ -222,6 +223,7 @@ export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = 
       if (action === 'sign-in') {
         const valid = await verify(password, account?.password || dummy)
         if (!valid || !account) return retry('Email or password is incorrect.', 401)
+        if (account.suspended_at) return retry('This account is suspended. Contact a campus administrator.', 403)
         if (hashVersion(account.password) !== 's2') {
           await query('UPDATE accounts SET password=? WHERE id=? AND password=?', await makeHash(password), account.id, account.password).run()
         }

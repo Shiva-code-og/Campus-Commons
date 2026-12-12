@@ -16,6 +16,7 @@ let noticeTimer
 let realtime
 
 const navIcons = {
+  moderation: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4',
   feed: 'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
   people: 'M21 21l-5-5 M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0',
   campuses: 'M3 9l9-5 9 5 M5 10h14 M7 10v8 M12 10v8 M17 10v8 M4 20h16',
@@ -42,6 +43,7 @@ function workspaceNavigation() {
     ['Community', [['feed', 'Feed'], ['people', 'Discover'], ['campuses', 'Campuses'], ['network', 'Network'], ['pilot', 'Campus pilot']]],
     ['Build', [['projects', 'Projects'], ['workspaces', 'Workspaces'], ['hackathons', 'Hackathons'], ['opportunities', 'Opportunities'], ['matching', 'Matching'], ['growth', 'Growth']]],
     ['Personal', [['messages', 'Messages'], ['notifications', 'Updates'], ['saved', 'Saved'], ['profile', 'Profile']]],
+    ...(session.moderator ? [['Admin', [['moderation', 'Moderation']]]] : []),
   ]
   const active = { edit: 'profile', team: 'projects' }[page] || page
   const section = groups.find(([, links]) => links.some(([key]) => key === active))
@@ -56,22 +58,33 @@ function workspaceNavigation() {
         ${links.map(([key, name]) => `<a href="${key === 'feed' ? '/' : '/?page=' + key}" ${active === key ? 'aria-current="page"' : ''}>
           ${navIcon(key)}${name}${['messages', 'notifications'].includes(key) ? `<small id="${key}-count" hidden></small>` : ''}</a>`).join('')}
       </div>`).join('')}
-    </nav></aside>`)
+      <div class="nav-group nav-account"><p>Account</p></div>
+    </nav></aside>
+    <div class="drawer-backdrop" hidden></div>
+    <nav class="mobile-tabs" aria-label="Quick navigation">${[['feed', 'Feed'], ['people', 'Discover'], ['messages', 'Messages'], ['notifications', 'Updates'], ['profile', 'Profile']]
+      .map(([key, name]) => `<a href="${key === 'feed' ? '/' : '/?page=' + key}" ${active === key ? 'aria-current="page"' : ''}>${navIcon(key)}<span>${name}</span>
+        ${['messages', 'notifications'].includes(key) ? `<small data-count="${key}" hidden></small>` : ''}</a>`).join('')}</nav>`)
   document.querySelector('.workspace-brand').append(brand)
   document.querySelector('.workspace-search').append(search)
   search.hidden = false
   search.querySelector('button').innerHTML = navIcon('people')
   nav.insertAdjacentHTML('beforebegin', `<div class="workspace-location">
-    <button type="button" class="workspace-menu" aria-controls="workspace-sidebar" aria-expanded="false">Menu</button>
+    <button type="button" class="workspace-menu" aria-controls="workspace-sidebar" aria-expanded="false" aria-label="Open menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <span class="workspace-section">${section?.[0] || 'Account'}</span><span class="workspace-divider" aria-hidden="true">/</span><strong>${label}</strong>
   </div>`)
   const sidebar = document.querySelector('.workspace-sidebar')
   sidebar.id = 'workspace-sidebar'
   const menu = document.querySelector('.workspace-menu')
-  menu.addEventListener('click', () => {
-    const expanded = sidebar.classList.toggle('is-open')
-    menu.setAttribute('aria-expanded', expanded)
-  })
+  const backdrop = document.querySelector('.drawer-backdrop')
+  const setDrawer = open => {
+    sidebar.classList.toggle('is-open', open)
+    backdrop.hidden = !open
+    document.body.classList.toggle('drawer-open', open)
+    menu.setAttribute('aria-expanded', open)
+  }
+  menu.addEventListener('click', () => setDrawer(!sidebar.classList.contains('is-open')))
+  backdrop.addEventListener('click', () => setDrawer(false))
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && sidebar.classList.contains('is-open')) setDrawer(false) })
 }
 
 async function api(path, method = 'GET', data, requestHeaders) {
@@ -96,6 +109,71 @@ function timeAgo(value) {
   if (minutes < 60 * 24 * 7) return Math.round(minutes / 1440) + 'd ago'
   return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 }
+// ---------- Installable app and push notifications ----------
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+const workerReady = 'serviceWorker' in navigator
+  ? navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).catch(() => null) : Promise.resolve(null)
+let installPrompt = null
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault()
+  installPrompt = event
+  for (const control of document.querySelectorAll('.install-app')) control.removeAttribute('hidden')
+})
+window.addEventListener('appinstalled', () => { installPrompt = null; for (const control of document.querySelectorAll('.install-app')) control.setAttribute('hidden', '') })
+async function installApp() {
+  if (!installPrompt) return
+  installPrompt.prompt()
+  await installPrompt.userChoice.catch(() => null)
+  installPrompt = null
+  for (const control of document.querySelectorAll('.install-app')) control.setAttribute('hidden', '')
+}
+const urlKey = base64 => Uint8Array.from(atob((base64 + '='.repeat((4 - base64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0))
+const pushControls = {
+  async state() {
+    if (!pushSupported) return 'unsupported'
+    if (Notification.permission === 'denied') return 'blocked'
+    const registration = await workerReady
+    return registration && await registration.pushManager.getSubscription() ? 'on' : 'off'
+  },
+  async enable() {
+    const registration = await workerReady
+    if (!registration) throw new Error('Notifications are unavailable in this browser.')
+    if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications were not allowed. You can change this in your browser settings.')
+    const { publicKey } = await api('push/key')
+    const subscription = await registration.pushManager.getSubscription() ||
+      await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlKey(publicKey) })
+    await api('push/subscription', 'POST', subscription.toJSON())
+  },
+  async disable() {
+    const registration = await workerReady
+    const subscription = await registration?.pushManager.getSubscription()
+    if (!subscription) return
+    await api('push/subscription', 'DELETE', { endpoint: subscription.endpoint }).catch(() => {})
+    await subscription.unsubscribe()
+  },
+  async render(host) {
+    if (!host) return
+    const state = await this.state()
+    const ios = /iphone|ipad/i.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches
+    const copy = {
+      on: ['Notifications are on', 'This device gets a notification for new messages, requests and invitations.', 'Turn off'],
+      off: ['Get notified on this device', 'Messages, connection requests and team invitations, even when Campus Commons is closed.', 'Turn on notifications'],
+      blocked: ['Notifications are blocked', 'Allow notifications for this site in your browser settings, then reload.', ''],
+      unsupported: ['Notifications need the app', ios ? 'On iPhone: tap Share → Add to Home Screen, open Campus Commons from there, then turn notifications on.' : 'This browser does not support notifications.', ''],
+    }[state]
+    host.innerHTML = `<section class="panel push-card${state === 'on' ? ' is-on' : ''}"><span class="push-icon" aria-hidden="true">🔔</span>
+      <div><h2>${copy[0]}</h2><p class="muted">${copy[1]}</p></div>${copy[2] ? `<button type="button" class="${state === 'off' ? 'primary' : ''}">${copy[2]}</button>` : ''}</section>`
+    host.querySelector('button')?.addEventListener('click', async event => {
+      event.currentTarget.disabled = true
+      try {
+        if (state === 'on') { await this.disable(); notify('Notifications turned off on this device.') }
+        else { await this.enable(); notify('Notifications are on. 🎉') }
+      } catch (error) { notify(error.message) }
+      await this.render(host)
+    })
+  },
+}
+
 function notify(message) {
   clearTimeout(noticeTimer)
   status.textContent = message
@@ -420,7 +498,8 @@ async function feed() {
         <button data-action="save" data-id="${safe(post.id)}" aria-pressed="${Boolean(post.saved)}">${post.saved ? 'Saved' : 'Save'}</button>
         ${post.author === session.profile.id ? `<div class="post-owner actions">
           <button data-action="edit-post" data-id="${safe(post.id)}">Edit</button>
-          <button data-action="delete-post" data-id="${safe(post.id)}">Delete</button></div>` : ''}</div></article>`).join('') :
+          <button data-action="delete-post" data-id="${safe(post.id)}">Delete</button></div>`
+          : `<button class="post-report" data-action="report-post" data-id="${safe(post.id)}" title="Report this post">Report</button>`}</div></article>`).join('') :
         `<div class="feed-empty">
           <span class="feed-empty-icon">${navIcon(saved ? 'saved' : 'feed')}</span>
           <h2>${saved ? 'No saved posts yet' : 'No posts here yet'}</h2>
@@ -646,6 +725,55 @@ async function studentProfile() {
     </div></div>`)
   profileCalendar(student.id)
 }
+let moderationBound = false
+async function moderation() {
+  const { reports, suspended } = await api('moderation')
+  const when = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  show(`<section class="hero"><h1>Moderation</h1><p>Review reported posts and messages. Removing content hides it for everyone; suspending also signs the author out and blocks sign-in.</p></section>
+    <div class="stat-grid mod-stats"><article class="panel stat"><span class="stat-value">${reports.length}</span><span class="stat-label">Open reports</span></article>
+      <article class="panel stat"><span class="stat-value">${suspended.length}</span><span class="stat-label">Suspended accounts</span></article></div>
+    <h2 class="mod-heading">Report queue</h2>
+    ${reports.length ? `<div class="stack">${reports.map(report => `<article class="panel mod-card">
+      <div class="mod-meta"><span class="badge">${report.kind === 'post' ? 'Feed post' : 'Message'}</span>
+        <span class="mod-count${report.reports > 1 ? ' is-hot' : ''}">${report.reports} ${report.reports === 1 ? 'report' : 'reports'}</span>
+        <span class="muted">by <a href="/?page=profile&id=${part(report.author)}">${safe(report.author_name)}</a>${report.author_suspended ? ' · <b>suspended</b>' : ''} · ${safe(when(report.last_report))}</span></div>
+      <blockquote class="mod-content preserve">${safe(report.body || (report.attachment ? '[image]' : '[empty]'))}</blockquote>
+      <div class="chips">${[...new Set(report.reasons)].map(reason => `<span class="badge badge-muted">${safe(reason)}</span>`).join('')}</div>
+      <div class="actions"><button data-mod="dismiss" data-kind="${report.kind}" data-id="${safe(report.id)}">Dismiss</button>
+        <button data-mod="remove" data-kind="${report.kind}" data-id="${safe(report.id)}">Remove content</button>
+        <button class="danger" data-mod="suspend" data-kind="${report.kind}" data-id="${safe(report.id)}" data-name="${safe(report.author_name)}">Remove & suspend author</button></div></article>`).join('')}</div>`
+      : '<section class="empty-state"><h2>All clear</h2><p class="muted">There are no open reports right now.</p></section>'}
+    ${suspended.length ? `<h2 class="mod-heading">Suspended accounts</h2><div class="network-grid">${suspended.map(user => `<article class="network-card">
+      <div><strong>${safe(user.name)}</strong><p class="muted">${safe(user.suspension_reason || '')} · ${safe(when(user.suspended_at))}</p></div>
+      <div class="actions"><button data-unsuspend="${safe(user.id)}">Lift suspension</button></div></article>`).join('')}</div>` : ''}`)
+  if (moderationBound) return
+  moderationBound = true
+  app.addEventListener('click', async event => {
+    const control = event.target.closest('[data-mod], [data-unsuspend]')
+    if (!control || control.disabled || page !== 'moderation') return
+    if (control.dataset.unsuspend) {
+      control.disabled = true
+      try { await api('moderation/users/' + part(control.dataset.unsuspend), 'POST', { action: 'unsuspend' }); await moderation(); notify('Suspension lifted.') }
+      catch (error) { notify(error.message); control.disabled = false }
+      return
+    }
+    const run = async reason => {
+      await api(`moderation/${control.dataset.kind}/${part(control.dataset.id)}`, 'POST', { action: control.dataset.mod, reason })
+      await moderation()
+      notify({ dismiss: 'Report dismissed.', remove: 'Content removed.', suspend: 'Content removed and author suspended.' }[control.dataset.mod])
+    }
+    if (control.dataset.mod === 'suspend') {
+      openDialog('Suspend ' + control.dataset.name, `<form class="stack"><p>This removes the content, signs ${safe(control.dataset.name)} out everywhere and blocks sign-in until you lift it.</p>
+        <label>Reason (shown in your records)<input name="reason" maxlength="300" value="Community guidelines" required></label>
+        <div><button class="danger">Suspend account</button></div><p class="error" role="alert"></p></form>`)
+      submit(modal.querySelector('form'), async form => { await run(form.get('reason')); modal.close() })
+      return
+    }
+    control.disabled = true
+    try { await run() } catch (error) { notify(error.message); control.disabled = false }
+  })
+}
+
 async function network() {
   const { connections } = await api('connections')
   const me = session.profile.id
@@ -683,6 +811,17 @@ app.addEventListener('click', async event => {
       await api(`posts/${part(id)}/${action}`, button.getAttribute('aria-pressed') === 'true' ? 'DELETE' : 'PUT')
       await feed()
       app.querySelector(`[data-action="${action}"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true })
+    }
+    if (action === 'report-post') {
+      openDialog('Report post', `<form class="stack"><p class="muted">Moderators will review this post. The author is not told who reported it.</p>
+        <label>Reason<select name="reason" required><option value="">Choose a reason</option>${['Spam or scam', 'Harassment or bullying', 'Hate speech', 'Inappropriate content', 'Misinformation', 'Other']
+          .map(reason => `<option>${reason}</option>`).join('')}</select></label>
+        <div><button class="primary">Submit report</button></div><p class="error" role="alert"></p></form>`)
+      submit(modal.querySelector('form'), async form => {
+        await api(`posts/${part(id)}/report`, 'POST', { reason: form.get('reason') })
+        modal.close()
+        notify('Thanks — a moderator will review it.')
+      })
     }
     if (action === 'disconnect') {
       if (!confirm(`Remove ${button.dataset.name || 'this student'} from your connections? You won't be able to message each other until you reconnect.`)) return
@@ -753,32 +892,46 @@ try {
       if (page === 'messages' || (page === 'team' && params.has('view'))) document.body.classList.add('app-opening-chat')
       document.body.classList.add('workspace')
       workspaceNavigation()
+      // Several realtime events can arrive together; coalesce them into one badge refresh.
+      let countsTimer
+      const scheduleCounts = () => { clearTimeout(countsTimer); countsTimer = setTimeout(updateCounts, 400) }
       const updateCounts = async () => {
         try {
-          const [{ unread }, { contacts, teams }] = await Promise.all([api('notifications'), api('messages')])
-          const messages = [...contacts, ...teams].reduce((total, thread) => total + thread.unread, 0)
-          for (const [key, count] of [['notifications', unread], ['messages', messages]]) {
-            const badge = document.querySelector('#' + key + '-count')
-            badge.textContent = count > 99 ? '99+' : count
-            badge.hidden = !count
+          const counts = await api('badges')
+          for (const [key, count] of [['notifications', counts.notifications], ['messages', counts.messages]]) {
+            for (const badge of document.querySelectorAll(`#${key}-count, [data-count="${key}"]`)) {
+              badge.textContent = count > 99 ? '99+' : count
+              badge.hidden = !count
+            }
           }
         } catch (error) { console.warn('Workspace counts unavailable.', error) }
       }
       updateCounts()
       realtime.then(socket => {
         socket?.on('workspace-update', type => {
-          updateCounts()
+          scheduleCounts()
           if (type === 'notification-digest') notify('Your daily summary is ready. Open Updates to see unread activity.')
         })
-        socket?.on('connect', updateCounts)
+        socket?.on('connect', scheduleCounts)
       })
     }
     nav.innerHTML =
       `${session.platformOperator ? `<a href="/?page=operations" ${page === 'operations' ? 'aria-current="page"' : ''}>Background jobs</a>` : ''}
+      <button type="button" id="install-app" class="install-app" ${installPrompt ? '' : 'hidden'}>Install app</button>
       <a href="/?page=ai-settings" ${page === 'ai-settings' ? 'aria-current="page"' : ''}>AI settings</a><a href="${signOut}" target="_top">Sign out</a>`
+    const drawerAccount = document.querySelector('.nav-account')
+    if (drawerAccount) {
+      for (const item of nav.children) {
+        const copy = item.cloneNode(true)
+        copy.removeAttribute('id')
+        drawerAccount.append(copy)
+      }
+    }
+    for (const control of document.querySelectorAll('.install-app')) control.addEventListener('click', installApp)
     showPageSkeleton()
     document.body.classList.remove('app-starting')
-    if (page === 'operations') await operations()
+    if (page === 'moderation') await moderation()
+    else if (page === 'operations') await operations()
     else if (page === 'ai-settings') await aiSettings()
     else if (!session.profile || page === 'edit') editProfile(session.profile)
     else if (page === 'profile') await studentProfile()
@@ -802,11 +955,17 @@ try {
     }
     else if (['hackathons','projects','workspaces','team','messages','matching','notifications'].includes(page)) {
       const { collaboration } = await import('/collaboration-client.js')
-      await collaboration({ app, params, page, show, api, safe, part, submit, openDialog, modal, notify, realtime, me: session.profile?.id })
+      await collaboration({ app, params, page, show, api, safe, part, submit, openDialog, modal, notify, realtime, me: session.profile?.id, pushControls })
     }
     else await feed()
     if (session.profile && Object.hasOwn(navIcons, page)) {
-      api('pilot/activity', 'PUT', { feature: {saved:'feed',notifications:'messages'}[page] || page }).catch(() => {})
+      // The server keeps one activity row per feature per day, so send each feature once per day per tab.
+      const feature = {saved:'feed',notifications:'messages'}[page] || page
+      const seenKey = 'activity:' + new Date().toISOString().slice(0, 10) + ':' + feature
+      if (!sessionStorage.getItem(seenKey)) {
+        sessionStorage.setItem(seenKey, '1')
+        api('pilot/activity', 'PUT', { feature }).catch(() => sessionStorage.removeItem(seenKey))
+      }
     }
   }
 } catch (error) { show(empty(error.message || 'Campus Commons could not load. Reload to try again.')) }

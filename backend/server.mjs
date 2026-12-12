@@ -12,6 +12,7 @@ import { dashboardPath, queueDashboard } from './queue-dashboard.mjs'
 import { workspaceStorage } from './workspace-files.mjs'
 import { connectDatabase } from './database.mjs'
 import { accounts } from './accounts.mjs'
+import { pushService, notificationSummary } from './push.mjs'
 import { createAiSettings } from './ai-settings.mjs'
 import { aiDrafts } from './ai-drafts.mjs'
 import { api } from './worker.js'
@@ -54,11 +55,14 @@ const isOperator = student => Boolean(student) &&
 const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY
 if (supabaseKey?.startsWith('sb_secret_')) throw new Error('Use the Supabase publishable key for Google sign-in, not the secret key.')
 const supabaseAuth = process.env.SUPABASE_URL && supabaseKey ? { url: httpsOrigin(process.env.SUPABASE_URL), key: supabaseKey } : null
+const push = pushService(DB, { subject: process.env.PUSH_CONTACT || 'mailto:admin@campus-commons.invalid' })
+const sendPush = (students, payload) => push.send(students, payload).catch(() => console.warn('Push delivery failed.'))
 const account = accounts(DB, { signupOpen, publicOrigin: appOrigin || origin, supabase: supabaseAuth })
 const aiSettings = createAiSettings(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')
 const drafts = aiDrafts()
 const contentTypes = new Map([
-  ['/', 'text/html'], ['/styles.css', 'text/css'], ['/favicon.svg', 'image/svg+xml'],
+  ['/', 'text/html'], ['/styles.css', 'text/css'], ['/favicon.svg', 'image/svg+xml'], ['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', 'text/javascript'],
+  ...['icon-192.png', 'icon-512.png', 'maskable-512.png', 'apple-touch-icon.png'].map(icon => ['/icons/' + icon, 'image/png']),
   ['/vendor/inter-latin.woff2', 'font/woff2'],
   ['/vendor/manrope-latin.woff2', 'font/woff2'],
   ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js'].map(file => ['/' + file, 'text/javascript']),
@@ -111,7 +115,7 @@ async function handle(req) {
     if (req.headers['if-none-match'] === etag) return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': 'no-cache' } })
     return new Response(content, { headers: {
       ETag: etag,
-      'Content-Type': type === 'font/woff2' ? type : type + '; charset=utf-8',
+      'Content-Type': /^(text\/|application\/manifest)|svg/.test(type) ? type + '; charset=utf-8' : type,
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'self'; img-src 'self' data: https://*.giphy.com; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'" +
@@ -194,10 +198,16 @@ async function handle(req) {
     LOCAL_REALTIME: true,
     SOCKET_ORIGIN: hosted ? origin : '',
     emitUpdate: (students, type) => {
-      if (type === 'notifications') deliverInstant(DB, students, realtime.emitUpdate).catch(() => console.warn('Notification dispatch deferred.'))
+      // Instant-mode students (outside quiet hours) get the live badge update and a push to their devices.
+      if (type === 'notifications') deliverInstant(DB, students, (ids, kind) => {
+        realtime.emitUpdate(ids, kind)
+        for (const id of ids) notificationSummary(DB, id).then(summary => summary && sendPush([id], summary)).catch(() => {})
+      }).catch(() => console.warn('Notification dispatch deferred.'))
       else realtime.emitUpdate(students, type)
     },
     emitTyping: redis ? realtime.emitTyping : undefined,
+    PUSH: push,
+    sendPush,
     studentOnline: presence?.online,
     profiles,
     enqueueProfileIndex: jobs ? (student, details) => jobs.add('profile-index', { student }, {

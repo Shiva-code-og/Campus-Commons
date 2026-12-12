@@ -507,6 +507,17 @@ export async function collaborationApi({ request, path, user, query, rows, json,
         const audience = await recipients()
         if (audience.length) env.emitUpdate(audience, 'messages')
       }
+      if (env.sendPush) {
+        // Devices decide whether to show it: the service worker stays quiet while the app is open and visible.
+        const audience = (await recipients()).filter(student => student !== user)
+        const sender = await first('SELECT name FROM profiles WHERE id=?', user)
+        const where = kind === 'direct' ? '' : channel ? ' · #' + ((await first('SELECT name FROM workspace_channels WHERE id=?', channel))?.name || 'channel')
+          : ' · ' + ((await first('SELECT title FROM teams WHERE id=?', id))?.title || 'team')
+        const preview = message ? message.slice(0, 140) : attachment?.kind === 'gif' ? 'Sent a GIF' : 'Sent a photo'
+        const link = kind === 'direct' ? `/?page=messages&id=${encodeURIComponent(user)}&kind=direct`
+          : `/?page=messages&id=${encodeURIComponent(id)}&kind=team${channel ? '&channel=' + encodeURIComponent(channel) : ''}`
+        if (audience.length) env.sendPush(audience, { title: sender.name + where, body: preview, url: link, tag: thread })
+      }
       return ok()
     }
     if (method === 'POST' && ['edit', 'delete', 'react'].includes(action)) {
@@ -542,7 +553,7 @@ export async function collaborationApi({ request, path, user, query, rows, json,
     if (method === 'POST' && action === 'report') {
       const message = Number(input?.message)
       if (!Number.isSafeInteger(message) || !await first('SELECT id FROM messages WHERE id=? AND thread=? AND sender<>?', message, thread, user)) reject(404, 'Message unavailable.')
-      await run('INSERT INTO message_reports VALUES (?,?,?) ON CONFLICT DO NOTHING', message, user, read('reason', 500, true))
+      await run('INSERT INTO message_reports(message,reporter,reason) VALUES (?,?,?) ON CONFLICT DO NOTHING', message, user, read('reason', 500, true))
       return ok()
     }
   }

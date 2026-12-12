@@ -13,6 +13,9 @@ const fields = {
   matching: 3, cover: 500,
 }
 
+const moderator = (user, env) => Boolean(user) && [env.COMMUNITY_ADMIN_IDS, env.PLATFORM_ADMIN_IDS]
+  .some(list => String(list || '').split(',').some(id => id.trim() === user))
+
 // Free-plan budget: Supabase's free database holds 500 MB and images live in it.
 const dailyImageLimit = 25
 const storageCeiling = 420 * 1024 * 1024
@@ -76,7 +79,7 @@ export async function api(request, db, env = {}, context) {
     if (resource === 'session' && method === 'GET') {
       const own = user ? await query('SELECT * FROM profiles WHERE id = ?', user).first() : null
       const platformOperator = Boolean(user) && String(env.PLATFORM_ADMIN_IDS || '').split(',').some(id => id.trim() === user)
-      return json({ signedIn: Boolean(user), profile: profile(own), categories, platformOperator, signupOpen: env.signupOpen !== false, realtime: env.LOCAL_REALTIME === true,
+      return json({ signedIn: Boolean(user), profile: profile(own), categories, platformOperator, moderator: moderator(user, env), signupOpen: env.signupOpen !== false, realtime: env.LOCAL_REALTIME === true,
         socketOrigin: env.SOCKET_ORIGIN || '' })
     }
     if (!user) throw new RequestError(401, 'Sign in to continue.')
@@ -159,6 +162,78 @@ export async function api(request, db, env = {}, context) {
       if (!await query('SELECT id FROM profiles WHERE id=?', user).first()) throw new RequestError(403, 'Complete your profile first.')
       if (knownProfiles.size >= 20000) knownProfiles.clear()
       knownProfiles.add(user)
+    }
+    if (resource === 'moderation') {
+      if (!moderator(user, env)) throw new RequestError(403, 'Moderator access required.')
+      const authors = `(SELECT pr.id, pr.name, ac.suspended_at IS NOT NULL AS suspended FROM profiles pr JOIN accounts ac ON ac.id=pr.id)`
+      if (method === 'GET' && !id) {
+        const reports = await rows(`SELECT 'post' AS kind, p.id::text AS id, p.body, p.attachment, p.author, a.name AS author_name,
+            a.suspended AS author_suspended, COUNT(*)::int AS reports, array_agg(r.reason ORDER BY r.created_at) AS reasons, max(r.created_at) AS last_report
+          FROM post_reports r JOIN posts p ON p.id=r.post JOIN ${authors} a ON a.id=p.author
+          WHERE r.reviewed_at IS NULL AND p.deleted_at IS NULL GROUP BY p.id, a.name, a.suspended
+          UNION ALL
+          SELECT 'message', m.id::text, m.body, m.attachment, m.sender, a.name, a.suspended, COUNT(*)::int, array_agg(r.reason ORDER BY r.created_at), max(r.created_at)
+          FROM message_reports r JOIN messages m ON m.id=r.message JOIN ${authors} a ON a.id=m.sender
+          WHERE r.reviewed_at IS NULL AND m.deleted_at IS NULL GROUP BY m.id, a.name, a.suspended
+          ORDER BY reports DESC, last_report DESC LIMIT 100`)
+        const suspended = await rows(`SELECT ac.id, p.name, ac.suspended_at, ac.suspension_reason FROM accounts ac JOIN profiles p ON p.id=ac.id
+          WHERE ac.suspended_at IS NOT NULL ORDER BY ac.suspended_at DESC LIMIT 100`)
+        return json({ reports, suspended })
+      }
+      if (method === 'POST' && id === 'users' && action) {
+        const input = await body(request, 2000)
+        if (input?.action !== 'unsuspend') throw new RequestError(400, 'Choose a moderation action.')
+        await query('UPDATE accounts SET suspended_at=NULL, suspension_reason=NULL WHERE id=?', action).run()
+        return json({ ok: true })
+      }
+      if (method === 'POST' && ['post', 'message'].includes(id) && action) {
+        const input = await body(request, 2000)
+        const decision = input?.action
+        if (!['dismiss', 'remove', 'suspend'].includes(decision)) throw new RequestError(400, 'Choose a moderation action.')
+        const messageId = Number(action)
+        if (id === 'message' && !Number.isSafeInteger(messageId)) throw new RequestError(404, 'Reported content unavailable.')
+        const target = id === 'post'
+          ? await query('SELECT author FROM posts WHERE id=?', action).first()
+          : await query('SELECT sender AS author FROM messages WHERE id=?', messageId).first()
+        if (!target) throw new RequestError(404, 'Reported content unavailable.')
+        if (decision === 'suspend' && target.author === user) throw new RequestError(400, 'You cannot suspend your own account.')
+        if (decision !== 'dismiss') {
+          if (id === 'post') await query('UPDATE posts SET deleted_at=now() WHERE id=? AND deleted_at IS NULL', action).run()
+          else await query("UPDATE messages SET deleted_at=now(), body='', attachment=NULL, attachment_kind=NULL WHERE id=?", messageId).run()
+        }
+        if (decision === 'suspend') {
+          await query('UPDATE accounts SET suspended_at=now(), suspension_reason=? WHERE id=?', value(input, 'reason', 300) || 'Community guidelines', target.author).run()
+          await query('DELETE FROM account_sessions WHERE account=?', target.author).run()
+        }
+        if (id === 'post') await query('UPDATE post_reports SET reviewed_at=now() WHERE post=? AND reviewed_at IS NULL', action).run()
+        else await query('UPDATE message_reports SET reviewed_at=now() WHERE message=? AND reviewed_at IS NULL', messageId).run()
+        return json({ ok: true })
+      }
+      throw new RequestError(404, 'Moderation action unavailable.')
+    }
+    if (resource === 'push') {
+      if (!env.PUSH) throw new RequestError(503, 'Notifications are unavailable.')
+      if (method === 'GET' && id === 'key') return json({ publicKey: await env.PUSH.publicKey() })
+      if (id === 'subscription' && ['POST', 'DELETE'].includes(method)) {
+        const input = await body(request, 4000)
+        try {
+          if (method === 'POST') await env.PUSH.subscribe(user, input)
+          else await env.PUSH.unsubscribe(user, input?.endpoint)
+        } catch (error) { if (error.status) throw new RequestError(error.status, error.message); throw error }
+        return json({ ok: true })
+      }
+      throw new RequestError(404, 'Notification action unavailable.')
+    }
+    // One cheap request for the sidebar badges, instead of loading the full notification and conversation lists.
+    if (resource === 'badges' && method === 'GET') {
+      return json(await query(`SELECT
+        (SELECT COUNT(*) FROM notifications WHERE student=? AND seen=0)::int AS notifications,
+        (SELECT COUNT(*) FROM messages m LEFT JOIN message_reads r ON r.thread=m.thread AND r.student=?
+          WHERE m.sender<>? AND m.id>COALESCE(r.last_seen,0) AND (
+            EXISTS(SELECT 1 FROM team_members tm WHERE tm.student=? AND m.thread='team:' || tm.team)
+            OR EXISTS(SELECT 1 FROM connections c WHERE c.status='accepted' AND (c.first=? OR c.second=?) AND m.thread='direct:' || c.first || ':' || c.second)
+            OR EXISTS(SELECT 1 FROM workspace_channel_readers w WHERE w.student=? AND m.thread='channel:' || w.channel)))::int AS messages`,
+        user, user, user, user, user, user, user).first())
     }
     if (resource === 'workspace-files' && id) {
       return await workspaceFiles({ request,db,user,team:id,id:action,storage:env.WORKSPACE_STORAGE,json,RequestError })
@@ -305,6 +380,13 @@ export async function api(request, db, env = {}, context) {
           await query('INSERT INTO comments(id, post, author, body) VALUES (?, ?, ?, ?)',
             crypto.randomUUID(), id, user, value(await body(request, 6500), 'body', 1200, true)).run()
           return json({ ok: true }, 201)
+        }
+        if (action === 'report' && method === 'POST') {
+          const result = await query(`INSERT INTO post_reports(post,reporter,reason) SELECT id,?,? FROM posts WHERE id=? AND author<>?
+            ON CONFLICT(post,reporter) DO UPDATE SET reason=excluded.reason, reviewed_at=NULL`,
+            user, value(await body(request, 3000), 'reason', 500, true), id, user).run()
+          if (!result.meta.changes) throw new RequestError(400, 'You cannot report your own post.')
+          return json({ ok: true })
         }
         if (['like', 'save'].includes(action) && ['PUT', 'DELETE'].includes(method)) {
           const statement = method === 'PUT' ? 'INSERT INTO reactions VALUES (?, ?, ?) ON CONFLICT DO NOTHING' :
