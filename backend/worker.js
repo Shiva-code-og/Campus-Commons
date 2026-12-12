@@ -13,6 +13,9 @@ const fields = {
   matching: 3, cover: 500,
 }
 
+// Profiles are never deleted, so a confirmed profile can skip its existence check on later requests.
+const knownProfiles = new Set()
+
 class RequestError extends Error {
   constructor(status, message) { super(message); this.status = status }
 }
@@ -133,7 +136,11 @@ export async function api(request, db, env = {}, context) {
       }
       throw new RequestError(404, 'Image unavailable.')
     }
-    if (!await query('SELECT id FROM profiles WHERE id=?', user).first()) throw new RequestError(403, 'Complete your profile first.')
+    if (!knownProfiles.has(user)) {
+      if (!await query('SELECT id FROM profiles WHERE id=?', user).first()) throw new RequestError(403, 'Complete your profile first.')
+      if (knownProfiles.size >= 20000) knownProfiles.clear()
+      knownProfiles.add(user)
+    }
     if (resource === 'workspace-files' && id) {
       return await workspaceFiles({ request,db,user,team:id,id:action,storage:env.WORKSPACE_STORAGE,json,RequestError })
     }

@@ -57,8 +57,7 @@ const contentTypes = new Map([
   ['/', 'text/html'], ['/styles.css', 'text/css'],
   ['/vendor/inter-latin.woff2', 'font/woff2'],
   ['/vendor/manrope-latin.woff2', 'font/woff2'],
-  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js',
-    'vendor/three.module.js', 'vendor/three.core.js'].map(file => ['/' + file, 'text/javascript']),
+  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js'].map(file => ['/' + file, 'text/javascript']),
 ])
 const staticAssets = new Map()
 for (const [path, type] of serveFrontend ? contentTypes : []) {
@@ -104,12 +103,14 @@ async function handle(req) {
     }
   }
   if (staticAssets.has(url.pathname) && ['GET', 'HEAD'].includes(req.method)) {
-    const [content, type] = staticAssets.get(url.pathname)
+    const [content, type, etag] = staticAssets.get(url.pathname)
+    if (req.headers['if-none-match'] === etag) return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': 'no-cache' } })
     return new Response(content, { headers: {
+      ETag: etag,
       'Content-Type': type === 'font/woff2' ? type : type + '; charset=utf-8',
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; connect-src 'self'" +
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'" +
         (hosted ? ' ' + origin.replace(/^https:/, 'wss:') : ' ' + origin.replace(/^http:/, 'ws:')),
     } })
   }

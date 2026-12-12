@@ -8,8 +8,6 @@ const files = [
   ['node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2', 'vendor/manrope-latin.woff2'],
   ['node_modules/@fontsource-variable/manrope/LICENSE', 'vendor/manrope-license.txt'],
   ['node_modules/socket.io-client/dist/socket.io.esm.min.js', 'vendor/socket.io.js'],
-  ['node_modules/three/build/three.module.js', 'vendor/three.module.js'],
-  ['node_modules/three/build/three.core.js', 'vendor/three.core.js'],
 ]
 await mkdir(new URL('./dist/vendor/', import.meta.url), { recursive: true })
 await Promise.all(files.map(([source, destination]) =>

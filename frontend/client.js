@@ -646,7 +646,7 @@ try {
       ${session.signupOpen === false ? `<a class="button primary" href="${signIn}">Sign in</a><p class="muted landing-signup-note">New accounts are paused during the pilot.</p>` :
         '<a class="button primary" href="/account/sign-up">Create a student account</a>'}</div>
       <aside class="landing-art" aria-label="Ways to meet collaborators">
-        <div class="welcome-illustration" aria-hidden="true"><span class="art-core">✳</span><div data-scene></div></div>
+        <div class="welcome-illustration" aria-hidden="true"><span class="art-orbit art-orbit-a"><i></i></span><span class="art-orbit art-orbit-b"><i></i></span><span class="art-core">✳</span></div>
         <div class="welcome-tools">
           <div><strong>Discover students</strong><p>Browse profiles by technical skills, interests, and availability.</p></div>
           <div><strong>Find a team</strong><p>Browse “Looking for team” posts in the community feed.</p></div>
@@ -654,7 +654,6 @@ try {
         </div>
       </aside>
     </section>`)
-    motion.then(module => module?.mountScene(app.querySelector('[data-scene]')))
   } else {
     realtime = session.profile && session.realtime
       ? import('/vendor/socket.io.js').then(({ io }) => io(session.socketOrigin || undefined, {

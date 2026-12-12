@@ -87,8 +87,12 @@ p { line-height: 1.6; }
   background: radial-gradient(ellipse at center, #f3f6ef, #e0e9dd);
   border-bottom: 1px solid var(--border);
 }
-.welcome-illustration [data-scene] { position: absolute; inset: 0; }
-.welcome-illustration canvas { display: block; width: 100%; height: 100%; }
+.welcome-illustration .art-orbit { position: absolute; left: 50%; top: 50%; width: 62%; aspect-ratio: 1; margin: -31% 0 0 -31%; border: 1px solid #5577ae55; border-radius: 50%; animation: art-spin 18s linear infinite; }
+.welcome-illustration .art-orbit-b { width: 46%; margin: -23% 0 0 -23%; animation-duration: 12s; animation-direction: reverse; }
+.welcome-illustration .art-orbit i { position: absolute; top: -6px; left: 50%; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #e77f5d; box-shadow: 0 0 12px #e77f5d88; }
+.welcome-illustration .art-orbit-b i { background: #3569e9; box-shadow: 0 0 12px #3569e988; }
+@keyframes art-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .welcome-illustration .art-orbit { animation: none; } }
 .art-core {
   display: grid; place-items: center; width: 80px; aspect-ratio: 1; border-radius: 22px;
   background: #dbe7d8; color: var(--accent); font-size: 2.8rem; line-height: 1;

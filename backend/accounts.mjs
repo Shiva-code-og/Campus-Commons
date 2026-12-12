@@ -7,7 +7,7 @@ const digest = value => createHash('sha256').update(value).digest('hex')
 const now = () => Math.floor(Date.now() / 1000)
 const sessionTtl = 60 * 60 * 24 * 14
 const cookieName = '__Host-campus_session'
-const dummy = '00000000000000000000000000000000:' + '00'.repeat(64)
+const dummy = 's2$00000000000000000000000000000000:' + '00'.repeat(64)
 const html = value => String(value).replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]))
 const cookie = (token, max = sessionTtl) => `${cookieName}=${token}; Path=/; Max-Age=${max}; Secure; HttpOnly; SameSite=Lax`
 const findToken = cookies => String(cookies || '').split(';').map(part => part.trim()).find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1)
@@ -19,13 +19,18 @@ const controls = {
   recover: ['Recover your account', 'new-password'],
 }
 
-async function makeHash(password, salt = randomBytes(16).toString('hex')) {
-  const key = await derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 48 * 1024 * 1024 })
-  return salt + ':' + key.toString('hex')
+// v2 hashes are prefixed "s2$" and use p=1 (a third of the CPU of the original p=3), which keeps
+// sign-in fast on small hosted instances. Unprefixed hashes are the original parameters and still verify.
+const params = { s1: { N: 32768, r: 8, p: 3, maxmem: 48 * 1024 * 1024 }, s2: { N: 32768, r: 8, p: 1, maxmem: 48 * 1024 * 1024 } }
+async function makeHash(password, salt = randomBytes(16).toString('hex'), version = 's2') {
+  const key = await derive(password, salt, 64, params[version])
+  return (version === 's2' ? 's2$' : '') + salt + ':' + key.toString('hex')
 }
+const hashVersion = hash => hash.startsWith('s2$') ? 's2' : 's1'
 async function verify(password, hash) {
-  const computed = await makeHash(password, hash.split(':')[0])
-  return timingSafeEqual(Buffer.from(computed), Buffer.from(hash))
+  const version = hashVersion(hash)
+  const computed = await makeHash(password, hash.replace(/^s2\$/, '').split(':')[0], version)
+  return computed.length === hash.length && timingSafeEqual(Buffer.from(computed), Buffer.from(hash))
 }
 function page(title, content, status = 200, headers = {}) {
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -60,10 +65,23 @@ function redirect(token) {
 export function accounts(db) {
   const query = (sql, ...args) => db.prepare(sql).bind(...args)
   let hashing = 0
+  // Short-lived per-process cache of validated sessions: saves one database round trip per request.
+  // Sign-out and recovery on this process evict immediately; anything else is re-checked within 30 seconds.
+  const cached = new Map()
+  const evictStudent = id => { for (const [key, entry] of cached) if (entry.id === id) cached.delete(key) }
   async function identity(cookies) {
     const token = findToken(cookies)
     if (!token || !tokenPattern.test(token)) return null
-    return (await activeSession(digest(token)))?.id ?? null
+    const fingerprint = digest(token)
+    const hit = cached.get(fingerprint)
+    const clock = Date.now()
+    if (hit && hit.until > clock && hit.expires * 1000 > clock) return hit.id
+    cached.delete(fingerprint)
+    const session = await activeSession(fingerprint)
+    if (!session) return null
+    if (cached.size >= 5000) cached.delete(cached.keys().next().value)
+    cached.set(fingerprint, { id: session.id, expires: Number(session.expires), until: clock + 30_000 })
+    return session.id
   }
   async function activeSession(fingerprint) {
     if (!/^[a-f0-9]{64}$/.test(fingerprint)) return null
@@ -89,7 +107,10 @@ export function accounts(db) {
       if (request.method === 'GET') return page('Sign out', '<form method="post"><button class="primary">Sign out</button></form>')
       if (request.method !== 'POST' || request.headers.get('origin') !== new URL(request.url).origin) return new Response('Forbidden', { status: 403 })
       const token = findToken(request.headers.get('cookie'))
-      if (token && tokenPattern.test(token)) await query('DELETE FROM account_sessions WHERE token_hash=?', digest(token)).run()
+      if (token && tokenPattern.test(token)) {
+        cached.delete(digest(token))
+        await query('DELETE FROM account_sessions WHERE token_hash=?', digest(token)).run()
+      }
       return redirect('')
     }
     if (!Object.hasOwn(controls, action)) return new Response('Not found', { status: 404 })
@@ -124,6 +145,9 @@ export function accounts(db) {
       if (action === 'sign-in') {
         const valid = await verify(password, account?.password || dummy)
         if (!valid || !account) return form(action, 'Email or password is incorrect.', 401)
+        if (hashVersion(account.password) !== 's2') {
+          await query('UPDATE accounts SET password=? WHERE id=? AND password=?', await makeHash(password), account.id, account.password).run()
+        }
         return redirect(await session(account.id, account.version))
       }
       const nextRecovery = random()
@@ -141,6 +165,7 @@ export function accounts(db) {
       const saved = await query('UPDATE accounts SET password=?, recovery_hash=?, version=? WHERE id=? AND recovery_hash=?',
         await makeHash(password), digest(nextRecovery), version, account.id, account.recovery_hash).run()
       if (!saved.meta.changes) return form(action, 'This recovery code has already been used.', 409)
+      evictStudent(account.id)
       return recoveryPage(nextRecovery, await session(account.id, version))
     } finally { hashing-- }
   }
