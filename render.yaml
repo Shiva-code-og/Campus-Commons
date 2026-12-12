@@ -16,5 +16,17 @@ services:
         value: "false"
       - key: SERVE_FRONTEND
         value: "false"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: campus-commons-redis
+          property: connectionString
       - key: APP_ORIGIN
         value: https://campus-commons-frontend-nfn4.vercel.app
+  # Free Key Value: 25 MB, in-memory only, may restart at any time. The app tolerates that:
+  # rate limits and caches start over, and the worker re-registers its schedules every 30 minutes.
+  - type: keyvalue
+    name: campus-commons-redis
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: []

@@ -5,7 +5,7 @@ import { Readable } from 'node:stream'
 import { campusRealtime } from './realtime.mjs'
 import { createAdapter } from '@socket.io/redis-adapter'
 import { profileCache, redisConnection, redisHealth, realtimePresence, writeRateLimit } from './redis.mjs'
-import { backgroundQueue } from './background-worker.mjs'
+import { backgroundQueue, startBackgroundWorker } from './background-worker.mjs'
 import { outboxChannel } from './message-outbox.mjs'
 import { deliverDigests, deliverInstant } from './notification-delivery.mjs'
 import { dashboardPath, queueDashboard } from './queue-dashboard.mjs'
@@ -273,6 +273,11 @@ if (outboxSubscriber) {
 }
 let stopImports
 let alertsTimer
+// With Redis, scheduled jobs and the message outbox move to the BullMQ worker. Hosts without a separate
+// worker service (such as Render's free plan) run it inside the web process; set EMBEDDED_WORKER=false
+// when a dedicated `npm run worker` service is deployed.
+const embeddedWorker = REDIS_URL && process.env.EMBEDDED_WORKER !== 'false' ? startBackgroundWorker(DB, process.env) : null
+embeddedWorker?.ready.catch(() => console.error('Could not register background schedules.'))
 server.listen(port, host, () => {
   console.log(`Campus Commons: ${origin}`)
   if (!REDIS_URL) {
@@ -291,6 +296,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, async () => {
   clearInterval(alertsTimer)
   try {
     await realtime.close()
+    await embeddedWorker?.close()
     await jobs?.close()
     await DB.close()
   } catch (error) {

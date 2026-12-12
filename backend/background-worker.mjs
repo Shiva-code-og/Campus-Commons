@@ -66,7 +66,7 @@ export function startBackgroundWorker(db, env) {
     ['opportunity-reminders', scheduledMinutes(env.OPPORTUNITY_REMINDER_MINUTES, 15), 1],
     ['cleanup-expired', scheduledMinutes(env.MAINTENANCE_CLEANUP_MINUTES, 1440), 10],
   ]
-  const ready = Promise.all(schedules.map(([name, minutes, priority]) => queue.upsertJobScheduler(name, { every: minutes * minute }, {
+  const register = () => Promise.all(schedules.map(([name, minutes, priority]) => queue.upsertJobScheduler(name, { every: minutes * minute }, {
     name,
     data: {},
     opts: {
@@ -74,6 +74,11 @@ export function startBackgroundWorker(db, env) {
       removeOnComplete: { count: 100 }, removeOnFail: { age: 7 * 24 * 3600, count: 250 },
     },
   })))
+  const ready = register()
+  // Free Redis plans keep data only in memory and may restart, which erases the schedules.
+  // Re-registering is idempotent, so restore them every 30 minutes.
+  const restoreTimer = setInterval(() => register().catch(() => console.warn('Background schedules could not be restored.')), 30 * minute)
+  restoreTimer.unref()
   let dispatch = null
   const outboxTimer = setInterval(() => {
     if (dispatch || delivery.status !== 'ready') return
@@ -87,6 +92,7 @@ export function startBackgroundWorker(db, env) {
     queue,
     async close() {
       clearInterval(outboxTimer)
+      clearInterval(restoreTimer)
       await dispatch
       delivery.disconnect()
       try { await worker.close() }

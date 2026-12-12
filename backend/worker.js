@@ -13,6 +13,17 @@ const fields = {
   matching: 3, cover: 500,
 }
 
+// Free-plan budget: Supabase's free database holds 500 MB and images live in it.
+const dailyImageLimit = 25
+const storageCeiling = 420 * 1024 * 1024
+let storageCheck = { at: 0, full: false }
+async function databaseNearlyFull(query) {
+  if (Date.now() - storageCheck.at < 10 * 60 * 1000) return storageCheck.full
+  const { bytes } = await query('SELECT pg_database_size(current_database())::bigint AS bytes').first()
+  storageCheck = { at: Date.now(), full: Number(bytes) > storageCeiling }
+  return storageCheck.full
+}
+
 // Profiles are never deleted, so a confirmed profile can skip its existence check on later requests.
 const knownProfiles = new Set()
 
@@ -116,6 +127,9 @@ export async function api(request, db, env = {}, context) {
         if (!prefix || content.length > 350000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(content) || content.length % 4) {
           throw new RequestError(400, 'Choose a JPEG, PNG, GIF or WebP image under 256 KB.')
         }
+        const recent = await query("SELECT COUNT(*)::int AS total FROM images WHERE owner=? AND created_at > now() - interval '1 day'", user).first()
+        if (recent.total >= dailyImageLimit) throw new RequestError(429, `You can upload ${dailyImageLimit} images a day. Try again tomorrow.`)
+        if (await databaseNearlyFull(query)) throw new RequestError(507, 'Image uploads are paused while storage is cleaned up. Try again later.')
         const image = crypto.randomUUID()
         const purpose = ['opportunity','campus_post'].includes(input?.purpose) ? input.purpose : 'community'
         await query('INSERT INTO images (id,owner,type,content,purpose) VALUES (?, ?, ?, ?, ?)', image, user, formats[prefix], content,purpose).run()

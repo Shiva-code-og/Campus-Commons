@@ -91,7 +91,14 @@ function notify(message) {
   noticeTimer = setTimeout(() => { status.textContent = '' }, 4500)
 }
 function show(html) {
+  // Animate only real page arrivals (after the startup loader or a skeleton), never in-place refreshes.
+  const arriving = Boolean(app.querySelector('.page-skeleton, .startup-loader'))
   app.innerHTML = html
+  if (arriving && !motionPreference.matches) {
+    app.classList.remove('page-enter')
+    void app.offsetWidth
+    app.classList.add('page-enter')
+  }
   app.setAttribute('aria-busy', 'false')
   document.body.classList.remove('app-starting', 'app-opening-chat')
 }
