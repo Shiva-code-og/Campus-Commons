@@ -10,7 +10,7 @@ import { outboxChannel } from './message-outbox.mjs'
 import { deliverDigests, deliverInstant } from './notification-delivery.mjs'
 import { dashboardPath, queueDashboard } from './queue-dashboard.mjs'
 import { workspaceStorage } from './workspace-files.mjs'
-import { connectDatabase } from './database.mjs'
+import { connectDatabase, explainConnectionError } from './database.mjs'
 import { accounts } from './accounts.mjs'
 import { nodeHeaders } from './http-headers.mjs'
 import { pushService, notificationSummary } from './push.mjs'
@@ -38,7 +38,12 @@ function httpsOrigin(value) {
   }
   return url.origin
 }
-const DB = await connectDatabase(process.env.DATABASE_URL)
+const DB = await connectDatabase(process.env.DATABASE_URL).catch(error => {
+  const explanation = explainConnectionError(error)
+  if (!explanation) throw error
+  console.error(explanation)
+  process.exit(1)
+})
 const storage = workspaceStorage(process.env)
 const { REDIS_URL, REALTIME_TICKET_SECRET } = process.env
 if (REALTIME_TICKET_SECRET && (!REDIS_URL || REALTIME_TICKET_SECRET.length < 32)) {

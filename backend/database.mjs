@@ -28,6 +28,7 @@ export function databaseAdapter(execute, close) {
 
 export async function connectDatabase(connectionString) {
   if (!connectionString) throw new Error('Set DATABASE_URL to the Supabase Postgres session pooler connection string.')
+  if (connectionString.startsWith('pglite:')) return localDatabase(connectionString.slice('pglite:'.length))
   const pool = new pg.Pool({ connectionString, max: 6, connectionTimeoutMillis: 10000 })
   pool.on('connect', client => {
     client.on('error', error => console.error('Database client disconnected:', error.code || error.name))
@@ -81,4 +82,39 @@ export async function connectDatabase(connectionString) {
     }
   })
   return adapter
+}
+
+// Local development without Supabase: an embedded Postgres (PGlite) stored on disk, e.g. DATABASE_URL=pglite:../.local/dev-db.
+// Useful on networks that block outbound database ports (many college Wi-Fi networks block 5432/6543).
+async function localDatabase(directory) {
+  const { PGlite } = await import('@electric-sql/pglite')
+  const database = new PGlite(directory || undefined)
+  await database.exec('CREATE SCHEMA IF NOT EXISTS campus; SET search_path TO campus, public')
+  await database.exec('CREATE TABLE IF NOT EXISTS campus_migrations(name text PRIMARY KEY)')
+  const applied = new Set((await database.query('SELECT name FROM campus_migrations')).rows.map(row => row.name))
+  for (const [name, sql] of await readMigrations()) {
+    if (applied.has(name)) continue
+    await database.transaction(async tx => { await tx.exec(sql); await tx.query('INSERT INTO campus_migrations(name) VALUES ($1)', [name]) })
+  }
+  const adapt = connection => databaseAdapter(async (sql, parameters) => {
+    const { rows, affectedRows } = await connection.query(sql, parameters)
+    return { rows, rowCount: affectedRows }
+  }, () => database.close())
+  const adapter = adapt(database)
+  adapter.transaction = work => database.transaction(tx => work(adapt(tx)))
+  return adapter
+}
+
+const networkCodes = new Set(['ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'ECONNRESET', 'EAI_AGAIN'])
+// Turn "cannot reach the database" into an explanation instead of a bare stack trace.
+export function explainConnectionError(error) {
+  const code = error?.code || (/timeout/i.test(error?.message || '') ? 'ETIMEDOUT' : '')
+  if (!networkCodes.has(code)) return null
+  return [
+    `Could not reach the database (${code}).`,
+    'If you are on a college or office Wi-Fi, it probably blocks database ports (5432/6543). Options:',
+    '  • switch to a mobile hotspot, or',
+    '  • run with a local database instead:  npm run dev:local  (no Supabase needed)',
+    'The live site on Render is not affected: only this computer cannot reach Supabase.',
+  ].join('\n')
 }

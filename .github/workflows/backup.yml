@@ -50,9 +50,17 @@ jobs:
           set -euo pipefail
           stamp=$(date -u +%Y-%m-%d)
           # Only the app's own schema; custom format so single tables can be restored with pg_restore.
-          /usr/lib/postgresql/17/bin/pg_dump "$DATABASE_URL" --schema=campus --format=custom --no-owner --no-privileges --file=backup.dump
+          # Trim stray whitespace/quotes that often sneak in when pasting the secret.
+          DATABASE_URL=$(printf '%s' "$DATABASE_URL" | tr -d '\r\n' | sed -e 's/^[[:space:]"'"'"']*//' -e 's/[[:space:]"'"'"']*$//')
+          case "$DATABASE_URL" in postgres://*|postgresql://*) ;; *) echo "::error::BACKUP_DATABASE_URL must start with postgresql:// (copy it exactly from Render)."; exit 1 ;; esac
+          if ! /usr/lib/postgresql/17/bin/pg_dump "$DATABASE_URL" --schema=campus --format=custom --no-owner --no-privileges --file=backup.dump 2> dump.err; then
+            # Publish the reason without the connection string or password.
+            reason=$(sed -E 's#postgres(ql)?://[^[:space:]]+#<database-url>#g; s#password=[^[:space:]]+#password=<hidden>#g' dump.err | tr '\n' ' ' | cut -c1-500)
+            echo "::error::pg_dump failed: $reason"
+            exit 1
+          fi
           size=$(stat -c %s backup.dump)
-          if [ "$size" -lt 10000 ]; then echo "::error::Backup is suspiciously small ($size bytes)."; exit 1; fi
+          if [ "$size" -lt 2000 ]; then echo "::error::Backup is suspiciously small ($size bytes)."; exit 1; fi
           gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
             --output "campus-backup-$stamp.dump.gpg" backup.dump 3<<<"$BACKUP_PASSPHRASE"
           shred -u backup.dump

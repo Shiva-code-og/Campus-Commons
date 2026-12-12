@@ -120,3 +120,15 @@ pg_restore --dbname "$DATABASE_URL" --data-only --table=posts backup.dump       
 ```
 
 Test a restore into a scratch Supabase project before you ever need it for real.
+
+## Local development on restricted networks
+
+Many college and office Wi-Fi networks block outbound database ports (5432/6543), so a local server cannot reach Supabase
+and stops with "Could not reach the database". Either use a mobile hotspot, or run with an embedded database:
+
+```bash
+npm run build --prefix frontend
+npm run dev:local --prefix backend    # http://127.0.0.1:4173, data in .local/dev-db, production untouched
+```
+
+The live site is unaffected by your network: the browser only talks to Vercel/Render over HTTPS, and Render reaches Supabase.

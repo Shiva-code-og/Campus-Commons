@@ -9,7 +9,8 @@
     "start": "node --env-file-if-exists=.env server.mjs",
     "test": "node --test",
     "worker": "node --env-file-if-exists=.env background-worker.mjs",
-    "ingest:opportunities": "node --env-file-if-exists=.env opportunity-ingestion.mjs"
+    "ingest:opportunities": "node --env-file-if-exists=.env opportunity-ingestion.mjs",
+    "dev:local": "node dev-local.mjs"
   },
   "dependencies": {
     "@bull-board/api": "9.14.0",
