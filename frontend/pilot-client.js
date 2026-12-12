@@ -59,22 +59,39 @@ export async function pilot({ app, params, show, api, safe, part, submit, notify
     return
   }
   const { goals, preferences, challenges, recognition, application, categories, roles } = await api('pilot')
-  show(`<div class="stack">${header('Campus pilot')}
-    <section class="panel"><h2>What brings you to Campus Commons?</h2>
-      <p class="muted">Choose your goals to get shortcuts to the parts of Campus Commons you want to explore.</p>
-      ${form('pilot-goals',`<fieldset class="form-grid"><legend>Your goals</legend>${Object.entries(goals).map(([key,[label]]) =>
-        `<label><input type="checkbox" name="goal" value="${safe(key)}" ${preferences.includes(key) ? 'checked' : ''}> ${safe(label)}</label>`).join('')}</fieldset>`,'Save goals')}
-      ${preferences.length ? `<div class="actions">${preferences.map(key => `<a class="button" href="/?page=${safe(goals[key][1])}">${safe(goals[key][0])}</a>`).join('')}</div>` : ''}
-      <div class="actions"><a href="/?page=feed">Explore the feed</a><a href="/?page=campuses">Explore campus verification</a></div></section>
-    <section class="panel stack"><h2>Community challenges</h2>${challenges.map(item => `<article><h3>${safe(item.title)}</h3><p>${safe(item.details)}</p>
-      <p class="muted">Ends ${safe(item.ends_on)} UTC</p><button data-pilot-action="${item.joined ? 'leave' : 'join'}" data-endpoint="challenges/${part(item.id)}">${item.joined ? 'Leave challenge' : 'Join challenge'}</button></article>`).join('') || '<p>No active challenges yet.</p>'}</section>
-    <section class="panel stack"><h2>Student recognition</h2>${recognition.map(item => `<article><h3>${safe(item.title)}</h3><p>${safe(item.details)}</p>
-      <a href="${safe(item.evidence)}" target="_blank" rel="noopener noreferrer">View contribution</a></article>`).join('') || '<p>No contributions featured yet.</p>'}</section>
-    <section class="panel"><h2>Become an ambassador</h2>${application ? `<p>${safe(application.role)} · ${safe(application.status)}</p>` :
-      form('pilot-ambassador',`<label>Role<select name="role">${options(roles)}</select></label>`+area('statement','How would you help?',1200),'Apply')}</section>
-    <section class="panel"><h2>Help improve Campus Commons</h2><p class="muted">Platform operators review your feedback. Please leave out private conversations and credentials.</p>
-      ${form('pilot-feedback',`<label>Category<select name="category">${options(categories)}</select></label>
-      <label>How useful is Campus Commons? <select name="rating">${options([1,2,3,4,5])}</select></label>`+area('details','What should we know?',1500),'Send feedback')}</section></div>`)
+  const icon = label => [[/hackathon/i,'🏆'],[/intern/i,'💼'],[/project/i,'🛠️'],[/mentor/i,'🧭'],[/technolog/i,'🧪'],[/achieve/i,'🎉'],[/connect/i,'🤝'],[/communit|campus/i,'🎓']]
+    .find(([pattern]) => pattern.test(label))?.[1] || '✨'
+  const date = value => new Date(String(value).slice(0, 10) + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  const emptyNote = (title, text) => `<div class="pilot-empty"><strong>${title}</strong><span class="muted">${text}</span></div>`
+  show(`<section class="hero"><div class="heading"><div><h1>Campus pilot</h1><p>Shape Campus Commons with us: set your goals, join challenges and tell us what to build next.</p></div>
+      ${operator ? `<a class="button" href="${root}&view=analytics">Pilot analytics</a>` : ''}</div></section>
+    <div class="stack">
+    <section class="panel stack"><div><h2>What brings you to Campus Commons?</h2>
+      <p class="muted">Pick everything that applies. We'll turn them into shortcuts for you.</p></div>
+      <form id="pilot-goals" class="stack"><div class="goal-grid" role="group" aria-label="Your goals">${Object.entries(goals).map(([key,[label]]) =>
+        `<label class="goal-tile"><input type="checkbox" name="goal" value="${safe(key)}" ${preferences.includes(key) ? 'checked' : ''}>
+          <span><b aria-hidden="true">${icon(label)}</b>${safe(label)}<i aria-hidden="true">✓</i></span></label>`).join('')}</div>
+        <div class="actions"><button class="primary">Save goals</button></div>${error}</form>
+      ${preferences.length ? `<div><p class="pilot-label">Your shortcuts</p><div class="chips">${preferences.map(key =>
+        `<a class="pilot-shortcut" href="/?page=${safe(goals[key][1])}">${icon(goals[key][0])} ${safe(goals[key][0])} →</a>`).join('')}</div></div>` : ''}</section>
+    <div class="pilot-columns">
+      <section class="panel stack"><h2>Community challenges</h2>${challenges.map(item => `<article class="pilot-item"><div><h3>${safe(item.title)}</h3><p>${safe(item.details)}</p>
+        <p class="muted">Ends ${safe(date(item.ends_on))}</p></div><button class="${item.joined ? '' : 'primary'}" data-pilot-action="${item.joined ? 'leave' : 'join'}" data-endpoint="challenges/${part(item.id)}">${item.joined ? 'Leave' : 'Join'}</button></article>`).join('')
+        || emptyNote('No challenges yet', 'Campus challenges appear here when organisers publish them.')}</section>
+      <section class="panel stack"><h2>Student recognition</h2>${recognition.map(item => `<article class="pilot-item"><div><h3>🌟 ${safe(item.title)}</h3><p>${safe(item.details)}</p>
+        <a href="${safe(item.evidence)}" target="_blank" rel="noopener noreferrer">View contribution ↗</a></div></article>`).join('')
+        || emptyNote('Nobody featured yet', 'Standout contributions from students will be celebrated here.')}</section>
+    </div>
+    <div class="pilot-columns">
+      <section class="panel stack"><div><h2>Become an ambassador</h2><p class="muted">Help bring Campus Commons to your college.</p></div>
+        ${application ? `<div class="pilot-status"><span class="badge">${safe(application.status)}</span> You applied as <b>${safe(application.role)}</b>.</div>` :
+        form('pilot-ambassador',`<label>Role<select name="role">${options(roles)}</select></label>`+area('statement','How would you help?',1200),'Apply')}</section>
+      <section class="panel stack"><div><h2>Help improve Campus Commons</h2><p class="muted">Leave out private conversations and passwords.</p></div>
+        <form id="pilot-feedback" class="stack"><label>Category<select name="category">${options(categories)}</select></label>
+          <fieldset class="rating"><legend>How useful is Campus Commons?</legend><div>${[['1','😞'],['2','😕'],['3','😐'],['4','🙂'],['5','🤩']].map(([value, face]) =>
+            `<label><input type="radio" name="rating" value="${value}" ${value === '4' ? 'checked' : ''} required><span title="${value} of 5">${face}</span></label>`).join('')}</div></fieldset>
+          ${area('details','What should we know?',1500)}<div class="actions"><button class="primary">Send feedback</button></div>${error}</form></section>
+    </div></div>`)
   bind('pilot-goals','goals',fields => ({ goals: fields.getAll('goal') }),'PUT')
   if (!application) bind('pilot-ambassador','ambassadors')
   bind('pilot-feedback','feedback',fields => ({ ...Object.fromEntries(fields),rating:Number(fields.get('rating')) }))

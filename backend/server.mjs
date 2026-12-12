@@ -12,6 +12,7 @@ import { dashboardPath, queueDashboard } from './queue-dashboard.mjs'
 import { workspaceStorage } from './workspace-files.mjs'
 import { connectDatabase } from './database.mjs'
 import { accounts } from './accounts.mjs'
+import { nodeHeaders } from './http-headers.mjs'
 import { pushService, notificationSummary } from './push.mjs'
 import { createAiSettings } from './ai-settings.mjs'
 import { aiDrafts } from './ai-drafts.mjs'
@@ -254,7 +255,7 @@ const server = createServer(async (req, res) => {
       return
     }
     const response = await handle(req)
-    res.writeHead(response.status, Object.fromEntries(response.headers))
+    res.writeHead(response.status, nodeHeaders(response.headers))
     if (response.body && req.method !== 'HEAD') Readable.fromWeb(response.body).on('error', () => res.destroy()).pipe(res)
     else res.end()
   } catch (error) {

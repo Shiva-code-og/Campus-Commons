@@ -9,6 +9,11 @@ const signOut = '/account/sign-out'
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)')
 const motion = import('/motion.js').catch(() => null)
 const params = new URLSearchParams(location.search)
+// If Supabase falls back to the Site URL (callback missing from its Redirect URLs), finish Google sign-in anyway.
+// The server still requires the PKCE verifier cookie from this browser, so a forged link cannot sign anyone in.
+if (location.pathname === '/' && (params.has('code') || params.has('error_description')) && !params.has('page')) {
+  location.replace('/account/google/callback' + location.search)
+}
 const page = params.get('page') || 'feed'
 const offset = Math.max(0, Number.parseInt(params.get('offset'), 10) || 0)
 let session
