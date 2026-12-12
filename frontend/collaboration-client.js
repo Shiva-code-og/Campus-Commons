@@ -2,7 +2,7 @@ let activeView
 let navigationInstalled = false
 
 export async function collaboration(context) {
-  const { app, params, page, show, safe, part, submit, openDialog, modal, notify, realtime } = context
+  const { app, params, page, show, safe, part, submit, openDialog, modal, notify, realtime, me } = context
   activeView?.abort()
   const controller = new AbortController()
   activeView = controller
@@ -352,7 +352,10 @@ export async function collaboration(context) {
       ${members && team.meeting_url ? `<a class="button" href="${safe(team.meeting_url)}" target="_blank" rel="noopener noreferrer">Open external meeting ↗</a>` : ''}
       ${members ? link(url('messages', id) + '&kind=team', team.private_workspace ? 'Workspace chat' : 'Team chat') : invite ? requestButton('Accept invitation', 'accepted') + requestButton('Decline invitation', 'declined') :
         pending ? '<span class="badge">Join request sent</span>' : memberCount < team.capacity ? '<button class="primary" id="join-team">Request to join</button>' : '<span class="badge">Team full</span>'}
-      ${owner ? '<button id="edit-team">Edit workspace</button><button id="invite-team">Invite a student</button>' : ''}</div></section>
+      ${owner ? '<button id="edit-team">Edit workspace</button><button id="invite-team">Invite a student</button>' : ''}
+      ${owner && members.length > 1 ? '<button id="handover-team">Hand over leadership</button>' : ''}
+      ${owner && members.length === 1 ? '<button id="delete-team" class="danger">Delete team</button>' : ''}
+      ${members && !owner ? '<button id="leave-team">Leave team</button>' : ''}</div></section>
       ${members ? `<section class="panel" data-workspace-section="members"><h2>Members <small>${memberCount}/${team.capacity}</small></h2>
         ${members.map(member => `<p><a href="${url('profile', member.id)}">${safe(member.name)}</a> · ${safe(member.role)}
           ${owner ? `<button data-role-for="${safe(member.id)}" data-role="${safe(member.role)}">Edit role</button>
@@ -459,6 +462,22 @@ export async function collaboration(context) {
     for (const control of app.querySelectorAll('[data-role-for]')) control.addEventListener('click', () =>
       dialog('Assign a role', text('role', 'Role', 80, true, control.dataset.role), 'Save role', async fields => {
         await api(base + '/members', 'PUT', { ...fields, student: control.dataset.roleFor }); reload()
+      }))
+    app.querySelector('#leave-team')?.addEventListener('click', () =>
+      dialog('Leave team', `<p>Leave ${safe(team.title)}? You'll lose access to its chat${team.private_workspace ? ', tasks and files' : ''} until you're invited again.</p>`, 'Leave team', async () => {
+        await api(base + '/members', 'DELETE', { student: me })
+        location.assign(url(team.private_workspace ? 'workspaces' : 'projects'))
+      }))
+    app.querySelector('#handover-team')?.addEventListener('click', () =>
+      dialog('Hand over leadership', `<label>New team lead<select name="student" required>${members.filter(member => member.id !== me)
+        .map(member => `<option value="${safe(member.id)}">${safe(member.name)}</option>`).join('')}</select></label>
+        <p class="muted">You'll stay on the team as a member.</p>`, 'Hand over', async fields => {
+        await api(base + '/owner', 'PUT', { student: fields.student }); reload()
+      }))
+    app.querySelector('#delete-team')?.addEventListener('click', () =>
+      dialog('Delete team', `<p>Permanently delete ${safe(team.title)} with its chat, tasks and meetings? This can't be undone.</p>`, 'Delete team', async () => {
+        await api(base, 'DELETE', {})
+        location.assign(url(team.private_workspace ? 'workspaces' : 'projects'))
       }))
     for (const control of app.querySelectorAll('[data-remove]')) control.addEventListener('click', () =>
       dialog('Remove team member', `<p>Remove ${safe(control.dataset.name)} from this workspace?</p>`, 'Remove member', async () => {

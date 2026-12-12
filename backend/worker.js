@@ -228,13 +228,22 @@ export async function api(request, db, env = {}, context) {
         const [first, second] = [id, user].sort()
         const input = await body(request, 512)
         if (input?.decision === 'request') {
-          const result = await query("INSERT INTO connections VALUES (?, ?, ?, 'pending') ON CONFLICT(first, second) DO NOTHING", first, second, user).run()
+          // After a decline, only the person who declined may send a new request, so nobody can be re-requested repeatedly.
+          const result = await query(`INSERT INTO connections VALUES (?, ?, ?, 'pending') ON CONFLICT(first, second)
+            DO UPDATE SET status='pending', sender=excluded.sender WHERE connections.status='declined' AND connections.sender<>excluded.sender`,
+            first, second, user).run()
           if (!result.meta.changes) return json({ ok: true })
         } else if (['accepted', 'declined'].includes(input?.decision)) {
           const result = await query("UPDATE connections SET status=? WHERE first=? AND second=? AND sender<>? AND status='pending'", input.decision, first, second, user).run()
           if (!result.meta.changes) throw new RequestError(409, 'This request is no longer awaiting your decision.')
         } else throw new RequestError(400, 'Choose a connection action.')
         env.emitUpdate?.([id], 'notifications')
+        return json({ ok: true })
+      }
+      if (method === 'DELETE' && id && id !== user) {
+        const [first, second] = [id, user].sort()
+        const result = await query('DELETE FROM connections WHERE first=? AND second=?', first, second).run()
+        if (!result.meta.changes) throw new RequestError(404, 'Connection unavailable.')
         return json({ ok: true })
       }
     }

@@ -428,8 +428,13 @@ function connectionActions(student, connection) {
     return `<button class="primary" data-action="accepted" data-id="${safe(student.id)}">Accept</button>
       <button data-action="declined" data-id="${safe(student.id)}">Decline</button>`
   }
+  // Whoever declined can still reach out later; the original sender cannot re-request.
+  if (connection.status === 'declined' && connection.sender !== session.profile.id) {
+    return `<button data-action="request" data-id="${safe(student.id)}">Connect</button>`
+  }
   const labels = { pending: 'Request sent', accepted: 'Connected', declined: 'Request closed' }
-  return `<span class="badge">${labels[connection.status]}</span>`
+  return `<span class="badge">${labels[connection.status]}</span>${connection.status === 'accepted'
+    ? `<button data-action="disconnect" data-id="${safe(student.id)}" data-name="${safe(student.name)}">Remove connection</button>` : ''}`
 }
 function profileTopics(student) {
   const groups = new Map()
@@ -631,6 +636,12 @@ app.addEventListener('click', async event => {
       await feed()
       app.querySelector(`[data-action="${action}"][data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true })
     }
+    if (action === 'disconnect') {
+      if (!confirm(`Remove ${button.dataset.name || 'this student'} from your connections? You won't be able to message each other until you reconnect.`)) return
+      await api('connections/' + part(id), 'DELETE')
+      await (page === 'network' ? network() : studentProfile())
+      notify('Connection removed.')
+    }
     if (['request', 'accepted', 'declined'].includes(action)) {
       await api('connections/' + part(id), 'POST', { decision: action })
       await (page === 'network' ? network() : studentProfile())
@@ -743,7 +754,7 @@ try {
     }
     else if (['hackathons','projects','workspaces','team','messages','matching','notifications'].includes(page)) {
       const { collaboration } = await import('/collaboration-client.js')
-      await collaboration({ app, params, page, show, api, safe, part, submit, openDialog, modal, notify, realtime })
+      await collaboration({ app, params, page, show, api, safe, part, submit, openDialog, modal, notify, realtime, me: session.profile?.id })
     }
     else await feed()
     if (session.profile && Object.hasOwn(navIcons, page)) {

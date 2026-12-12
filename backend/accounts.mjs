@@ -160,7 +160,11 @@ export function accounts(db) {
     hashing++
     try {
       await query('DELETE FROM auth_limits WHERE expires<=?', now()).run()
-      if (!await attempt('ip:' + clientIp, 35) || !await attempt('account:' + email, 9)) return retry('Too many attempts. Try again in 15 minutes.', 429)
+      // client: the student's address (spoofable only when Render is called directly);
+      // edge: the connecting proxy or caller, which cannot be spoofed, with a cap sized for all students sharing Vercel.
+      const { client, edge } = typeof clientIp === 'string' ? { client: clientIp, edge: clientIp } : clientIp
+      if (!await attempt('ip:' + client, 35) || (edge !== client && !await attempt('edge:' + edge, 600)) ||
+        !await attempt('account:' + email, 9)) return retry('Too many attempts. Try again in 15 minutes.', 429)
       const account = await query('SELECT * FROM accounts WHERE email=?', email).first()
       if (action === 'sign-in') {
         const valid = await verify(password, account?.password || dummy)

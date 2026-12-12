@@ -311,12 +311,55 @@ export async function collaborationApi({ request, path, user, query, rows, json,
       return ok()
     }
     if (method === 'DELETE' && action === 'members') {
-      if (!owner) reject(403, 'Only the team lead can remove members.')
       const student = read('student', 200, true)
-      if (student === user) reject(400, 'The team lead must remain on the team.')
+      if (student === user) {
+        if (owner) reject(400, 'Hand over leadership to another member before leaving.')
+        await run('DELETE FROM team_members WHERE team=? AND student=?', id, user)
+        await run("DELETE FROM notifications WHERE student=? AND kind='team_removed' AND subject=?", user, id)
+        env.emitUpdate?.([team.owner], 'notifications')
+        return ok()
+      }
+      if (!owner) reject(403, 'Only the team lead can remove members.')
       const result = await run('DELETE FROM team_members WHERE team=? AND student=?', id, student)
       if (!result.meta.changes) reject(404, 'Member unavailable.')
       env.emitUpdate?.([student], 'notifications')
+      return ok()
+    }
+    if (method === 'PUT' && action === 'owner') {
+      if (!owner) reject(403, 'Only the team lead can hand over leadership.')
+      const student = read('student', 200, true)
+      if (student === user || !await first('SELECT 1 FROM team_members WHERE team=? AND student=?', id, student)) reject(404, 'Choose a current team member.')
+      await run(`WITH lead AS (UPDATE teams SET owner=? WHERE id=? AND owner=? RETURNING id)
+        UPDATE team_members SET role=CASE WHEN student=? THEN 'Lead' ELSE 'Member' END
+        WHERE team IN (SELECT id FROM lead) AND student IN (?, ?)`, student, id, user, student, student, user)
+      env.emitUpdate?.([student], 'notifications')
+      return ok()
+    }
+    if (method === 'DELETE' && !action) {
+      if (!owner) reject(403, 'Only the team lead can delete the team.')
+      const others = await first('SELECT COUNT(*)::int AS total FROM team_members WHERE team=? AND student<>?', id, user)
+      if (others.total) reject(409, 'Remove the other members or hand over leadership before deleting the team.')
+      if (await first('SELECT 1 FROM workspace_files WHERE team=?', id)) reject(409, 'Delete the workspace files before deleting the team.')
+      // One statement, so the team and everything inside it disappear together or not at all.
+      const removed = await first(`WITH target AS (SELECT id FROM teams WHERE id=? AND owner=?),
+          threads AS (SELECT 'team:' || id AS thread FROM target UNION ALL
+            SELECT 'channel:' || c.id FROM workspace_channels c JOIN target t ON t.id=c.team),
+          doomed AS (SELECT id FROM messages WHERE thread IN (SELECT thread FROM threads)),
+          reports AS (DELETE FROM message_reports WHERE message IN (SELECT id FROM doomed)),
+          reactions AS (DELETE FROM message_reactions WHERE message IN (SELECT id FROM doomed)),
+          outbox AS (DELETE FROM message_outbox WHERE message IN (SELECT id FROM doomed)),
+          msgs AS (DELETE FROM messages WHERE id IN (SELECT id FROM doomed)),
+          reads AS (DELETE FROM message_reads WHERE thread IN (SELECT thread FROM threads)),
+          rsvps AS (DELETE FROM workspace_meeting_rsvps WHERE meeting IN (SELECT m.id FROM workspace_meetings m JOIN target t ON t.id=m.team)),
+          meetings AS (DELETE FROM workspace_meetings WHERE team IN (SELECT id FROM target)),
+          channels AS (DELETE FROM workspace_channels WHERE team IN (SELECT id FROM target)),
+          tasks AS (DELETE FROM team_tasks WHERE team IN (SELECT id FROM target)),
+          requests AS (DELETE FROM team_requests WHERE team IN (SELECT id FROM target)),
+          growth AS (UPDATE growth_entries SET team=NULL WHERE team IN (SELECT id FROM target)),
+          members AS (DELETE FROM team_members WHERE team IN (SELECT id FROM target))
+        DELETE FROM teams WHERE id IN (SELECT id FROM target) RETURNING id`, id, user)
+      if (!removed) reject(409, 'The team could not be deleted.')
+      await run("DELETE FROM notifications WHERE kind='team_removed' AND subject=?", id)
       return ok()
     }
     if (method === 'PUT' && !action) {

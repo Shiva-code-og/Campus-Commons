@@ -134,8 +134,11 @@ async function handle(req) {
     if (url.pathname === '/account/sign-up' && !signupOpen) {
       return new Response('New sign-ups are paused for this pilot.', { status: 403, headers: { 'Cache-Control': 'no-store' } })
     }
-    const ip = hosted ? String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim() : req.socket.remoteAddress
-    const response = await account.handle(request, url.pathname.slice('/account/'.length), ip || req.socket.remoteAddress)
+    // Behind Vercel the chain is "student, Vercel edge": Vercel overwrites the first entry with the real client,
+    // and Render appends the address it received the request from. Rate-limit on both (see accounts.mjs).
+    const chain = hosted ? String(req.headers['x-forwarded-for'] || '').split(',').map(part => part.trim()).filter(Boolean) : []
+    const ip = { client: chain[0] || req.socket.remoteAddress, edge: chain.at(-1) || req.socket.remoteAddress }
+    const response = await account.handle(request, url.pathname.slice('/account/'.length), ip)
     if (student && url.pathname === '/account/sign-out' && response.status === 303) {
       personalAi.clear()
       personalDrafts.clear()
