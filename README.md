@@ -28,8 +28,8 @@ Open http://127.0.0.1:4173 and create a student account. Save the recovery code 
 
 See the [release runbook](DEPLOYMENT.md) for free-tier hosting, isolated staging, container builds, approved releases, monitoring, and backup recovery.
 
-1. Deploy the repository to **Render** using the root `render.yaml`. Set `DATABASE_URL` and deploy. Render serves the complete website, API, and Socket.IO. Verify that `/healthz` reports `ok: true`.
-2. For a **Vercel** URL, point the project at the `frontend` root directory. Set `RENDER_ORIGIN` in Vercel to the Render HTTPS origin. Set `APP_ORIGIN` in Render to the final Vercel HTTPS origin and redeploy. Vercel proxies account pages and API requests to Render. Live chat connects directly to Render with a short-lived ticket.
+1. Deploy the backend to **Render** using the root `render.yaml`. Set `DATABASE_URL` and verify that `/healthz` reports `ok: true`.
+2. Deploy the frontend to **Vercel** with `frontend` as the root directory. Set `RENDER_ORIGIN` in Vercel to the Render HTTPS origin. Set `APP_ORIGIN` in Render to the final Vercel HTTPS origin and redeploy. Vercel proxies account pages and API requests to Render. Live chat connects directly to Render with a short-lived ticket.
 3. Verify the live URL with two accounts. Sign in, create profiles, publish a post, form a team and exchange a chat message. Restart Render and confirm the data still exists. Free-tier services can have wake-up delays.
 
 ## Optional AI matching

@@ -20,6 +20,8 @@ export const config = {
   rewrites: [
     { source: '/api/:path*', destination: render.origin + '/api/:path*' },
     { source: '/account/:path*', destination: render.origin + '/account/:path*' },
+    { source: '/operations/queues', destination: render.origin + '/operations/queues' },
+    { source: '/operations/queues/:path*', destination: render.origin + '/operations/queues/:path*' },
     { source: '/healthz', destination: render.origin + '/healthz' },
   ],
 }

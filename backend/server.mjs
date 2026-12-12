@@ -23,8 +23,9 @@ const port = Number(process.env.PORT || 4173)
 const host = hosted ? '0.0.0.0' : process.env.HOST || '127.0.0.1'
 const revision = process.env.RENDER_GIT_COMMIT
 const origin = hosted ? httpsOrigin(process.env.RENDER_EXTERNAL_URL || process.env.BACKEND_ORIGIN) : `http://127.0.0.1:${port}`
-const origins = new Set([origin])
-if (hosted && process.env.APP_ORIGIN) origins.add(httpsOrigin(process.env.APP_ORIGIN))
+const appOrigin = hosted && process.env.APP_ORIGIN ? httpsOrigin(process.env.APP_ORIGIN) : null
+const origins = new Set(appOrigin ? [origin, appOrigin] : [origin])
+const serveFrontend = process.env.SERVE_FRONTEND !== 'false'
 function httpsOrigin(value) {
   const url = new URL(value)
   if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
@@ -57,7 +58,7 @@ const contentTypes = new Map([
     'vendor/three.module.js', 'vendor/three.core.js'].map(file => ['/' + file, 'text/javascript']),
 ])
 const staticAssets = new Map()
-for (const [path, type] of contentTypes) {
+for (const [path, type] of serveFrontend ? contentTypes : []) {
   const file = new URL('../frontend/dist' + (path === '/' ? '/index.html' : path), import.meta.url)
   staticAssets.set(path, [await readFile(file), type])
 }
@@ -108,6 +109,11 @@ async function handle(req) {
       'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; connect-src 'self'" +
         (hosted ? ' ' + origin.replace(/^https:/, 'wss:') : ' ' + origin.replace(/^http:/, 'ws:')),
     } })
+  }
+  if (!serveFrontend && url.pathname === '/' && ['GET', 'HEAD'].includes(req.method)) {
+    const headers = { 'Cache-Control': 'no-store' }
+    if (appOrigin) return new Response(null, { status: 302, headers: { ...headers, Location: appOrigin + '/' } })
+    return Response.json({ service: 'Campus Commons API' }, { headers })
   }
   const headers = new Headers(req.headers)
   headers.delete('x-campus-account-id')

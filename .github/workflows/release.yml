@@ -39,4 +39,4 @@ jobs:
       - name: Verify the running commit
         env:
           RELEASE_URL: ${{ vars.RELEASE_URL }}
-        run: node scripts/release-smoke.mjs "$RELEASE_URL" "$GITHUB_SHA"
+        run: node scripts/release-smoke.mjs "$RELEASE_URL" "$GITHUB_SHA" --backend-only

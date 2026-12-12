@@ -2,24 +2,27 @@
 
 ## Hosting for the first pilot
 
-Run the built frontend, Node API, and Socket.IO on one Render web service. Keep the existing server-side PostgreSQL integration and provision separate Supabase databases for staging and production. Start with Redis, background workers, the optional Python ranking service, and media providers unset for the hosted free pilot. The single web process still runs the site's scheduled imports and reminders while awake. Render's free instance can sleep, so verify the pilot expectation for delayed jobs and cold starts.
+Vercel serves the browser frontend. Render runs the Node API, account routes, and Socket.IO. Vercel rewrites HTTP API and account requests to Render, keeping browser login cookies on the Vercel hostname. Live chat connects directly to Render with a short-lived ticket.
+
+Keep the existing server-side PostgreSQL integration and provision separate Supabase databases for staging and production. Start with Redis, background workers, the optional Python ranking service, and media providers unset for the hosted free pilot. Render's web process runs scheduled imports and reminders while awake. Its free instance can sleep, so set expectations for delayed jobs and cold starts.
 
 | Environment | Data | Release |
 | --- | --- | --- |
 | Local development | Local fixture or development Supabase project | Node and optional Docker Redis |
 | Staging | Separate PostgreSQL database with synthetic accounts | Docker Compose or an isolated Render service |
-| Production | Dedicated Supabase project and independent credentials | Approved commit on Render |
+| Production | Dedicated Supabase project and independent credentials | Vercel frontend and approved Render backend |
 
 Keep both `campus` and `campus_matching` outside Supabase's exposed schemas. Set the verified TLS session-pooler connection as Render's `DATABASE_URL` secret. Optional Redis, storage, and inference credentials belong in the environment of the services that use them. Keep `PUBLIC_SIGNUP=false` for the hosted preview. Enable signup after the pilot's enrollment and approval process is ready.
 
 ## Prepare and release
 
 1. Create or connect the intended GitHub repository and run CI. CI builds the frontend, runs the Redis-backed regression suite, checks production npm advisories, and scans the source for secrets.
-2. In Render, link the repository and create the web service from `render.yaml`. Its health path is `/healthz`. The blueprint disables commit-triggered deployments.
-3. For GitHub-managed releases, configure `staging` and `production` environments. Set each `RENDER_DEPLOY_HOOK` as an environment secret and `RELEASE_URL` as an environment variable. Enable production reviewers where the repository plan supports them. For plans without protected environments, keep deploy hooks out of GitHub and have an authorized operator approve and deploy the tested commit directly from Render.
-4. Run **Release to Render** on the default branch. The workflow runs CI, requests deployment of the exact commit, and verifies that commit's health, frontend assets, anonymous session, and socket-ticket access boundary.
-5. On staging, verify two real browser sessions with synthetic accounts. Include sign-in, reconnecting chat, campus and private channel access, and an upload when storage is enabled. Confirm persisted data after restarting the web instance.
-6. Before inviting real students, resolve the Phase 6 launch gates, including email ownership verification, account deletion and cleanup, and a restore rehearsal against an isolated recovery database.
+2. In Render, link the repository and create the web service from `render.yaml`. Add `DATABASE_URL` in Render. Copy the assigned HTTPS service origin once `/healthz` responds. The blueprint disables commit-triggered backend deploys.
+3. In Vercel, import the same repository. Set **Root Directory** to `frontend`, framework to **Other**, and `RENDER_ORIGIN` to the Render HTTPS origin without an extra path. The checked-in configuration builds `dist` and routes API and account requests. Copy the final Vercel production origin.
+4. Set `APP_ORIGIN` on Render to that exact Vercel HTTPS origin and redeploy Render. Browser writes and the Socket.IO handshake require the origin to match. Use the stable Vercel production domain or an explicitly configured staging domain.
+5. For GitHub-managed backend releases, configure the `staging` and `production` GitHub environments. Put the Render hook in `RENDER_DEPLOY_HOOK` and the Render origin in `RELEASE_URL`. Use protected reviewers where supported. The workflow verifies Render's running commit and API. To check the combined deployment, run `node scripts/release-smoke.mjs https://your-project.vercel.app`. For plans without protected environments, approve and deploy the tested commit from Render directly.
+6. On staging, verify two real browser sessions with synthetic accounts. Include sign-in, reconnecting chat, campus and private channel access, and an upload when storage is enabled. Confirm persisted data after restarting the web instance.
+7. Before inviting real students, resolve the Phase 6 launch gates, including email ownership verification, account deletion and cleanup, and a restore rehearsal against an isolated recovery database.
 
 For a local container check, copy the required variable names from `backend/.env.example` into an ignored root `.env.staging` and set the staging values:
 

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 
-const [destination, commit] = process.argv.slice(2)
-if (!destination) throw new Error('Usage: node scripts/release-smoke.mjs <origin> [commit]')
+const args = process.argv.slice(2)
+const backendOnly = args.includes('--backend-only')
+const [destination, commit] = args.filter(arg => arg !== '--backend-only')
+if (!destination) throw new Error('Usage: node scripts/release-smoke.mjs <origin> [commit] [--backend-only]')
 const origin = new URL(destination)
 if (origin.username || origin.password || origin.search || origin.hash || origin.pathname !== '/' ||
   (origin.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(origin.hostname))) {
@@ -21,12 +23,13 @@ do {
     const status = await health.json()
     assert.equal(status.ok, true, 'Health response')
     if (commit) assert.equal(status.revision, commit, 'Running revision')
-    const [site, session, ticket, stylesheet] = await Promise.all([
-      get('/'), get('/api/session'), get('/api/socket-ticket'), get('/styles.css'),
-    ])
-    assert.equal(site.status, 200, 'Frontend')
-    assert.match(await site.text(), /<title>Campus Commons<\/title>/, 'Frontend title')
-    assert.equal(stylesheet.status, 200, 'Frontend stylesheet')
+    const [session, ticket] = await Promise.all([get('/api/session'), get('/api/socket-ticket')])
+    if (!backendOnly) {
+      const [site, stylesheet] = await Promise.all([get('/'), get('/styles.css')])
+      assert.equal(site.status, 200, 'Frontend')
+      assert.match(await site.text(), /<title>Campus Commons<\/title>/, 'Frontend title')
+      assert.equal(stylesheet.status, 200, 'Frontend stylesheet')
+    }
     assert.equal(session.status, 200, 'Anonymous session')
     assert.equal((await session.json()).signedIn, false, 'Anonymous access boundary')
     assert.equal(ticket.status, 401, 'Realtime authentication boundary')
