@@ -9,7 +9,7 @@
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; img-src 'self' data: https://*.giphy.com; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://campus-commons-4qjw.onrender.com"
+          "value": "default-src 'self'; img-src 'self' data: https://*.giphy.com; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://campus-commons-1.onrender.com"
         }
       ]
     },
@@ -19,10 +19,10 @@
     }
   ],
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://campus-commons-4qjw.onrender.com/api/:path*" },
-    { "source": "/account/:path*", "destination": "https://campus-commons-4qjw.onrender.com/account/:path*" },
-    { "source": "/operations/queues", "destination": "https://campus-commons-4qjw.onrender.com/operations/queues" },
-    { "source": "/operations/queues/:path*", "destination": "https://campus-commons-4qjw.onrender.com/operations/queues/:path*" },
-    { "source": "/healthz", "destination": "https://campus-commons-4qjw.onrender.com/healthz" }
+    { "source": "/api/:path*", "destination": "https://campus-commons-1.onrender.com/api/:path*" },
+    { "source": "/account/:path*", "destination": "https://campus-commons-1.onrender.com/account/:path*" },
+    { "source": "/operations/queues", "destination": "https://campus-commons-1.onrender.com/operations/queues" },
+    { "source": "/operations/queues/:path*", "destination": "https://campus-commons-1.onrender.com/operations/queues/:path*" },
+    { "source": "/healthz", "destination": "https://campus-commons-1.onrender.com/healthz" }
   ]
 }

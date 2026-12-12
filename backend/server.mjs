@@ -23,7 +23,7 @@ const port = Number(process.env.PORT || 4173)
 const host = hosted ? '0.0.0.0' : process.env.HOST || '127.0.0.1'
 const revision = process.env.RENDER_GIT_COMMIT
 const origin = hosted ? httpsOrigin(process.env.RENDER_EXTERNAL_URL || process.env.BACKEND_ORIGIN) : `http://127.0.0.1:${port}`
-const deployedFrontend = origin === 'https://campus-commons-4qjw.onrender.com' ? 'https://campus-commons-frontend-nfn4.vercel.app' : ''
+const deployedFrontend = origin === 'https://campus-commons-1.onrender.com' ? 'https://campus-commons-frontend-nfn4.vercel.app' : ''
 const configuredFrontend = process.env.APP_ORIGIN || deployedFrontend
 const appOrigin = hosted && configuredFrontend ? httpsOrigin(configuredFrontend) : null
 const signupOpen = process.env.PUBLIC_SIGNUP !== 'false'
