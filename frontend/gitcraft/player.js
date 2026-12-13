@@ -1,191 +1,203 @@
-// The player: an original blocky developer with a backpack, animated in code.
-// Limbs hang from pivot groups at the shoulders and hips, so swings never detach a part,
-// and the feet return to the ground plane at every point of the walk cycle.
+// The player: physics from physics.js, a body that is either the Blender character (player.glb, with
+// authored animations blended by an AnimationMixer) or a built-in blocky stand-in animated in code.
+// Outfits recolour named materials (Hoodie, HoodieTrim, Hair, Skin, Pants) and add an optional hat.
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import * as tex from './textures.js'
+import { Body, WALK, RUN } from './physics.js'
 
-const RADIUS = .3, HEIGHT = 1.8, STEP = .55
-const WALK = 3.4, RUN = 6.2, JUMP = 7.4, GRAVITY = 22
+export const OUTFIT_DEFAULT = { hoodie: '#e9e6e1', trim: '#ff8a1a', hair: '#5a3420', skin: '#c98e62', pants: '#3a3f47', hat: 'none' }
+export const OUTFITS = {
+  hoodie: ['#e9e6e1', '#2f3a8f', '#1f7a4d', '#8f2f3a', '#202833', '#ffaa33', '#6b3fa0'],
+  hair: ['#5a3420', '#1d1a19', '#a8682f', '#d8b25a', '#8a2b2b', '#4a4f8f'],
+  skin: ['#f1c9a5', '#c98e62', '#a8693f', '#7a4a2a', '#4f2f1c'],
+  pants: ['#3a3f47', '#1d2533', '#4b3020', '#5a6170'],
+  hat: ['none', 'cap', 'beanie', 'grad'],
+}
 
 function part(w, h, d, material, y = -h / 2) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material)
   mesh.position.y = y
   mesh.castShadow = true
-  mesh.receiveShadow = true
   return mesh
 }
 
-export function createCharacter() {
-  const cloth = tex.noiseTexture(23, .18), hairNoise = tex.noiseTexture(41, .35)
-  const mat = (color, map = cloth, extra = {}) => new THREE.MeshStandardMaterial({ color, map, roughness: .85, ...extra })
-  const skin = mat(0xc98e62, null), shirt = mat(0xe9e6e1), stripe = mat(0xff8a1a), pants = mat(0x3a3f47), shoe = mat(0x24272c)
-  const hair = mat(0x5a3420, hairNoise), pack = mat(0x30353d), packTrim = mat(0x1d2126)
-  const root = new THREE.Group()
-  const body = new THREE.Group()      // bobs and leans as a whole
+// The built-in blocky character (used until player.glb loads, or if it can't).
+function blockyCharacter(mats) {
+  const root = new THREE.Group(), body = new THREE.Group()
   root.add(body)
-  // Hips at 0.78 m. Legs hang from hip pivots.
   const hips = new THREE.Group(); hips.position.y = .78; body.add(hips)
   const legs = [-1, 1].map(side => {
     const pivot = new THREE.Group(); pivot.position.set(side * .13, 0, 0)
-    pivot.add(part(.24, .66, .26, pants, -.33))
-    pivot.add(part(.25, .14, .3, shoe, -.71)).position.z = .02
-    hips.add(pivot)
-    return pivot
+    pivot.add(part(.24, .66, .26, mats.Pants, -.33))
+    pivot.add(part(.25, .14, .3, mats.Shoes, -.71)).position.z = .02
+    hips.add(pivot); return pivot
   })
-  // Torso with an orange stripe band.
   const torso = new THREE.Group(); torso.position.y = .78; body.add(torso)
-  torso.add(part(.52, .62, .3, shirt, .31))
-  torso.add(part(.53, .08, .31, stripe, .2))
-  // Arms hang from shoulder pivots.
+  torso.add(part(.52, .62, .3, mats.Hoodie, .31))
+  torso.add(part(.53, .08, .31, mats.HoodieTrim, .2))
   const arms = [-1, 1].map(side => {
     const pivot = new THREE.Group(); pivot.position.set(side * .36, .58, 0)
-    pivot.add(part(.2, .3, .22, shirt, -.12))
-    pivot.add(part(.18, .36, .2, skin, -.43))
-    torso.add(pivot)
-    return pivot
+    pivot.add(part(.2, .3, .22, mats.Hoodie, -.12)); pivot.add(part(.18, .36, .2, mats.Skin, -.43))
+    torso.add(pivot); return pivot
   })
-  // Head: pixel face on the front, blocky hair with tufts.
   const head = new THREE.Group(); head.position.y = .64; torso.add(head)
-  const face = tex.faceTexture()
-  const headMats = [skin, skin, hair, skin, new THREE.MeshStandardMaterial({ map: face, roughness: .8 }), hair]
-  head.add(part(.46, .46, .44, headMats, .23))
-  const hairCap = part(.5, .14, .48, hair, .44); head.add(hairCap)
-  const hairBack = part(.5, .3, .1, hair, .3); hairBack.position.z = -.2; head.add(hairBack)
-  for (const [x, z, s] of [[-.16, .12, .12], [.05, .16, .14], [.17, .02, .12], [-.05, -.12, .13]]) {
-    const tuft = part(s, s, s, hair, .53 + s / 3); tuft.position.x = x; tuft.position.z = z; head.add(tuft)
-  }
-  // Backpack with the branch emblem.
-  const packGroup = new THREE.Group(); packGroup.position.set(0, .32, -.25); torso.add(packGroup)
-  packGroup.add(part(.42, .5, .2, pack, 0))
-  packGroup.add(part(.44, .08, .22, packTrim, .2))
-  const emblem = new THREE.Mesh(new THREE.PlaneGeometry(.26, .26), new THREE.MeshStandardMaterial({
-    map: tex.panel(128, 128, (ctx, w, h) => { ctx.fillStyle = '#30353d'; ctx.fillRect(0, 0, w, h); tex.drawBranchMark(ctx, w / 2, h / 2, 78) }),
-    emissive: 0xff8a1a, emissiveIntensity: .6, roughness: .6,
-  }))
-  emblem.material.emissiveMap = emblem.material.map
-  emblem.position.set(0, -.02, -.105); emblem.rotation.y = Math.PI
-  packGroup.add(emblem)
-  return { root, body, hips, torso, head, legs, arms, headMeshes: [head] }
+  head.add(part(.46, .46, .44, [mats.Skin, mats.Skin, mats.Hair, mats.Skin, mats.Face, mats.Hair], .23))
+  head.add(part(.5, .14, .48, mats.Hair, .44))
+  const back = part(.5, .3, .1, mats.Hair, .3); back.position.z = -.2; head.add(back)
+  for (const [x, z, s] of [[-.16, .12, .12], [.05, .16, .14], [.17, .02, .12], [-.05, -.12, .13]]) { const t = part(s, s, s, mats.Hair, .53 + s / 3); t.position.x = x; t.position.z = z; head.add(t) }
+  const pack = new THREE.Group(); pack.position.set(0, .32, -.25); torso.add(pack)
+  pack.add(part(.42, .5, .2, mats.Pack, 0))
+  const emblem = new THREE.Mesh(new THREE.PlaneGeometry(.26, .26), mats.Emblem); emblem.position.set(0, -.02, -.105); emblem.rotation.y = Math.PI; pack.add(emblem)
+  return { root, body, hips, torso, head, legs, arms }
 }
 
-// Movement, collision and animation for the character.
+function hatMesh(kind, color) {
+  const g = new THREE.Group()
+  const m = new THREE.MeshStandardMaterial({ color, roughness: .8 })
+  if (kind === 'cap') { g.add(part(.5, .12, .5, m, .06)); const brim = part(.46, .04, .22, m, .02); brim.position.z = .32; g.add(brim) }
+  if (kind === 'beanie') { g.add(part(.52, .2, .5, m, .1)); g.add(part(.12, .1, .12, new THREE.MeshStandardMaterial({ color: '#ffffff' }), .25)) }
+  if (kind === 'grad') { g.add(part(.46, .1, .46, new THREE.MeshStandardMaterial({ color: '#16181d' }), .05)); g.add(part(.7, .04, .7, new THREE.MeshStandardMaterial({ color: '#16181d' }), .12)); const tassel = part(.04, .26, .04, new THREE.MeshStandardMaterial({ color: '#ffaa33' }), 0); tassel.position.set(.3, 0, .3); g.add(tassel) }
+  return g
+}
+
 export class Player {
   constructor(colliders) {
-    this.model = createCharacter()
-    this.colliders = colliders
-    this.position = new THREE.Vector3(0, 0, 3.6)
+    this.position = new THREE.Vector3(0, 0, 5)
     this.velocity = new THREE.Vector3()
-    this.facing = Math.PI      // looking towards -Z
-    this.onGround = true
-    this.phase = 0
-    this.swing = 0
-    this.land = 0
-    this.action = 0            // 0..1 timer for the interact gesture
-    this.model.root.position.copy(this.position)
-    this.model.root.rotation.y = this.facing
+    this.body = new Body(this.position, colliders, this.velocity)
+    this.facing = Math.PI
+    this.root = new THREE.Group()
+    this.phase = 0; this.swing = 0; this.land = 0; this.action = 0
+    this.outfit = { ...OUTFIT_DEFAULT }
+    // Shared materials, named like the Blender character's, so outfits work for both bodies.
+    const face = tex.faceTexture()
+    const cloth = tex.noiseTexture(23, .14), hair = tex.noiseTexture(41, .3)
+    const m = (color, map, extra = {}) => new THREE.MeshStandardMaterial({ color, ...(map ? { map } : {}), roughness: .85, ...extra })
+    this.mats = {
+      Skin: m(this.outfit.skin), Hair: m(this.outfit.hair, hair), Hoodie: m(this.outfit.hoodie, cloth), HoodieTrim: m(this.outfit.trim),
+      Pants: m(this.outfit.pants, cloth), Shoes: m('#24272c'), Pack: m('#30353d', cloth), Face: new THREE.MeshStandardMaterial({ map: face, roughness: .8 }),
+      Emblem: new THREE.MeshStandardMaterial({ map: tex.panel(128, 128, (ctx, w, h) => { ctx.fillStyle = '#30353d'; ctx.fillRect(0, 0, w, h); tex.drawBranchMark(ctx, w / 2, h / 2, 78) }), emissive: 0xff8a1a, emissiveIntensity: .5, roughness: .6 }),
+    }
+    this.mats.Emblem.emissiveMap = this.mats.Emblem.map
+    this.blocky = blockyCharacter(this.mats)
+    this.root.add(this.blocky.root)
+    this.headNode = this.blocky.head
+    this.gltf = null
+  }
+  get colliders() { return this.body.colliders }
+  set colliders(list) { this.body.colliders = list }
+  get model() { return { root: this.root, head: this.headNode } }
+  overlaps(box) { return this.body.overlaps(box) }
+  teleport(p) { this.body.teleport(p) }
+
+  // Swap in the Blender character. Its materials are replaced by ours (same names), so outfits apply.
+  async loadModel(url) {
+    let gltf
+    try { gltf = await new GLTFLoader().loadAsync(url) } catch { return false }
+    const scene = gltf.scene
+    let head = null
+    scene.traverse(o => {
+      if (/head/i.test(o.name) && !head && !o.isMesh) head = o
+      if (!o.isMesh) return
+      o.castShadow = true
+      const name = o.material?.name
+      if (o.name === 'Face' || name === 'Face') o.material = this.mats.Face
+      else if (this.mats[name]) o.material = this.mats[name]
+    })
+    const mixer = new THREE.AnimationMixer(scene)
+    const actions = Object.fromEntries(gltf.animations.map(clip => [clip.name, mixer.clipAction(clip)]))
+    if (!actions.Idle || !actions.Walk) return false
+    for (const name of ['Jump', 'Land', 'Place', 'Pull', 'Celebrate']) if (actions[name]) { actions[name].setLoop(THREE.LoopOnce, 1); actions[name].clampWhenFinished = true }
+    this.root.remove(this.blocky.root)
+    this.root.add(scene)
+    this.headNode = head || scene
+    this.gltf = { scene, mixer, actions, current: null, oneShot: 0 }
+    this.play('Idle', 0)
+    this.applyOutfit(this.outfit)
+    return true
   }
 
-  overlaps(box, p = this.position) {
-    return p.x + RADIUS > box.min.x && p.x - RADIUS < box.max.x && p.z + RADIUS > box.min.z && p.z - RADIUS < box.max.z
-      && p.y + HEIGHT > box.min.y + 1e-3 && p.y < box.max.y - 1e-3
+  play(name, fade = .18) {
+    const g = this.gltf
+    if (!g || !g.actions[name] || g.current === name) return
+    const next = g.actions[name]
+    next.reset().setEffectiveWeight(1).fadeIn(fade).play()
+    if (g.current) g.actions[g.current].fadeOut(fade)
+    g.current = name
   }
+  // One-shot gestures (Place, Pull, Celebrate, Jump, Land) play over the locomotion and hand back.
+  gesture(name) {
+    if (this.gltf?.actions[name]) { this.play(name, .1); this.gltf.oneShot = this.gltf.actions[name].getClip().duration }
+    else this.action = 1
+  }
+  interact() { this.gesture('Place') }
 
-  moveAxis(axis, amount) {
-    if (!amount) return
-    this.position[axis] += amount
-    for (const box of this.colliders) {
-      if (!this.overlaps(box)) continue
-      // Low ledges (stairs, dais tiers) are stepped onto instead of blocking.
-      const rise = box.max.y - this.position.y
-      if (this.onGround && rise > 0 && rise <= STEP && !this.colliders.some(other => other !== box && this.overlaps(other, { x: this.position.x, y: box.max.y, z: this.position.z }))) {
-        this.position.y = box.max.y
-        continue
-      }
-      this.position[axis] = amount > 0 ? box.min[axis] - RADIUS - 1e-4 : box.max[axis] + RADIUS + 1e-4
+  applyOutfit(outfit) {
+    this.outfit = { ...OUTFIT_DEFAULT, ...outfit }
+    this.mats.Hoodie.color.set(this.outfit.hoodie); this.mats.HoodieTrim.color.set(this.outfit.trim)
+    this.mats.Hair.color.set(this.outfit.hair); this.mats.Skin.color.set(this.outfit.skin); this.mats.Pants.color.set(this.outfit.pants)
+    if (this.hat) { this.hat.parent?.remove(this.hat); this.hat = null }
+    if (this.outfit.hat !== 'none') {
+      this.hat = hatMesh(this.outfit.hat, this.outfit.trim)
+      this.hat.position.y = this.gltf ? .5 : .5
+      this.headNode.add(this.hat)
     }
   }
 
   update(dt, input, cameraYaw) {
-    // Desired direction relative to the camera.
     const forward = (input.forward ? 1 : 0) - (input.back ? 1 : 0)
     const strafe = (input.right ? 1 : 0) - (input.left ? 1 : 0)
-    const moving = forward || strafe
-    const speed = input.locked ? 0 : moving ? (input.run ? RUN : WALK) : 0
-    let wish = new THREE.Vector3()
+    const moving = (forward || strafe) && !input.locked
+    const speed = moving ? (input.run ? RUN : WALK) : 0
+    const wish = new THREE.Vector3()
     if (moving) {
-      wish.set(strafe, 0, -forward).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), cameraYaw)
+      wish.set(strafe, 0, -forward).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), cameraYaw).multiplyScalar(speed)
       const target = Math.atan2(wish.x, wish.z)
-      let delta = target - this.facing
-      delta = Math.atan2(Math.sin(delta), Math.cos(delta))
-      this.facing += delta * Math.min(1, dt * 12)
+      this.facing += Math.atan2(Math.sin(target - this.facing), Math.cos(target - this.facing)) * Math.min(1, dt * 12)
     }
-    // Smooth acceleration on the ground, less control in the air.
-    const control = this.onGround ? 14 : 4
-    this.velocity.x += (wish.x * speed - this.velocity.x) * Math.min(1, dt * control)
-    this.velocity.z += (wish.z * speed - this.velocity.z) * Math.min(1, dt * control)
-    if (input.jump && this.onGround && !input.locked) { this.velocity.y = JUMP; this.onGround = false }
+    const result = this.body.step(dt, { x: wish.x, z: wish.z }, input.jump && !input.locked)
     input.jump = false
-    this.velocity.y -= GRAVITY * dt
-    const wasAir = !this.onGround
-    const fallSpeed = this.velocity.y
-    this.moveAxis('x', this.velocity.x * dt)
-    this.moveAxis('z', this.velocity.z * dt)
-    // Vertical: land on the highest surface below, or bump the head.
-    this.position.y += this.velocity.y * dt
-    this.onGround = false
-    for (const box of this.colliders) {
-      if (!this.overlaps(box)) continue
-      if (this.velocity.y <= 0) { this.position.y = box.max.y; this.velocity.y = 0; this.onGround = true }
-      else { this.position.y = box.min.y - HEIGHT - 1e-4; this.velocity.y = 0 }
-    }
-    // Snap down small drops so walking off a tier doesn't hop.
-    if (!this.onGround && !wasAir && this.velocity.y <= 0) {
-      const probe = { x: this.position.x, y: this.position.y - STEP, z: this.position.z }
-      const below = this.colliders.filter(box => this.overlaps(box, probe)).reduce((top, box) => Math.max(top, box.max.y), -Infinity)
-      if (below > -Infinity && below <= this.position.y) { this.position.y = below; this.onGround = true; this.velocity.y = 0 }
-    }
-    if (wasAir && this.onGround && fallSpeed < -6) this.land = 1
-    this.animate(dt)
-    return { landed: wasAir && this.onGround, speed: Math.hypot(this.velocity.x, this.velocity.z) }
+    if (result.landed && result.impact < -6) { this.land = 1; this.gesture('Land') }
+    this.animate(dt, result)
+    return result
   }
 
-  interact() { this.action = 1 }
-
-  animate(dt) {
-    const m = this.model
-    const speed = Math.hypot(this.velocity.x, this.velocity.z)
+  animate(dt, { speed }) {
+    this.root.position.copy(this.position)
+    this.root.rotation.y = this.facing
+    const ground = this.body.onGround
+    if (this.gltf) {
+      const g = this.gltf
+      g.oneShot = Math.max(0, g.oneShot - dt)
+      if (g.oneShot <= 0) {
+        if (!ground) this.play(this.velocity.y > 1 ? 'Jump' : (g.actions.Fall ? 'Fall' : 'Idle'))
+        else if (speed > WALK + .6) this.play('Run')
+        else if (speed > .4) this.play('Walk')
+        else this.play(g.actions.Think && this.idleTime > 8 ? 'Think' : 'Idle')
+      }
+      // Feet in step with the ground speed.
+      if (g.current === 'Walk') g.actions.Walk.timeScale = Math.max(.6, speed / WALK)
+      if (g.current === 'Run') g.actions.Run.timeScale = Math.max(.7, speed / RUN)
+      this.idleTime = speed > .4 || !ground ? 0 : (this.idleTime || 0) + dt
+      g.mixer.update(dt)
+      return
+    }
+    // Built-in body: swing limbs from the hips and shoulders, keeping the lower foot on the floor.
+    const m = this.blocky
     const running = speed > WALK + .5
-    // Walk cycle phase advances with distance travelled, so feet don't skate.
     this.phase += speed * dt * (running ? 2.1 : 2.6)
-    const target = this.onGround ? Math.min(1, speed / WALK) : 0
-    this.swing += (target - this.swing) * Math.min(1, dt * 10)
-    const amp = (running ? .95 : .7) * this.swing
-    const s = Math.sin(this.phase)
-    m.legs[0].rotation.x = s * amp
-    m.legs[1].rotation.x = -s * amp
-    m.arms[0].rotation.x = -s * amp * .9
-    m.arms[1].rotation.x = s * amp * .9
+    this.swing += ((ground ? Math.min(1, speed / WALK) : 0) - this.swing) * Math.min(1, dt * 10)
+    const amp = (running ? .95 : .7) * this.swing, s = Math.sin(this.phase)
+    m.legs[0].rotation.x = s * amp; m.legs[1].rotation.x = -s * amp
+    m.arms[0].rotation.x = -s * amp * .9; m.arms[1].rotation.x = s * amp * .9
     m.arms[0].rotation.z = -.06; m.arms[1].rotation.z = .06
-    // In the air: tuck legs and raise arms a little.
-    if (!this.onGround) {
-      const up = this.velocity.y > 0 ? .5 : .3
-      m.legs[0].rotation.x = -.5 * up; m.legs[1].rotation.x = .3 * up
-      m.arms[0].rotation.z = -.5; m.arms[1].rotation.z = .5
-    }
-    // Interact gesture: right arm reaches forward.
-    if (this.action > 0) {
-      this.action = Math.max(0, this.action - dt * 1.6)
-      const reach = Math.sin(this.action * Math.PI)
-      m.arms[1].rotation.x = -1.4 * reach
-    }
-    // Idle breathing, walk bob that keeps the lowest foot on the floor, landing squash.
+    if (!ground) { const up = this.velocity.y > 0 ? .5 : .3; m.legs[0].rotation.x = -.5 * up; m.legs[1].rotation.x = .3 * up; m.arms[0].rotation.z = -.5; m.arms[1].rotation.z = .5 }
+    if (this.action > 0) { this.action = Math.max(0, this.action - dt * 1.6); m.arms[1].rotation.x = -1.4 * Math.sin(this.action * Math.PI) }
     const breathe = Math.sin(performance.now() / 700) * .012 * (1 - this.swing)
-    const legDrop = .78 * (1 - Math.cos(Math.abs(s) * amp))
     this.land = Math.max(0, this.land - dt * 4)
-    m.body.position.y = breathe - legDrop - this.land * .12
+    m.body.position.y = breathe - .78 * (1 - Math.cos(Math.abs(s) * amp)) - this.land * .12
     m.torso.rotation.x = (running ? .22 : .06) * this.swing + this.land * .2
     m.head.rotation.x = -m.torso.rotation.x * .6
-    m.root.position.copy(this.position)
-    m.root.rotation.y = this.facing
   }
 }

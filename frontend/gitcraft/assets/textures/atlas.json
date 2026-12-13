@@ -1,0 +1,31 @@
+{
+  "tileSize": 16,
+  "columns": 8,
+  "rows": 3,
+  "tiles": {
+    "grass_top": 0,
+    "grass_side": 1,
+    "dirt": 2,
+    "stone": 3,
+    "cobble": 4,
+    "stone_brick": 5,
+    "lab_brick": 6,
+    "lab_brick_dark": 7,
+    "lab_floor": 8,
+    "oak_planks": 9,
+    "dark_planks": 10,
+    "log_side": 11,
+    "log_top": 12,
+    "leaves": 13,
+    "glass": 14,
+    "sand": 15,
+    "snow": 16,
+    "water": 17,
+    "gravel_path": 18,
+    "metal_panel": 19,
+    "roof_shingles": 20,
+    "lamp": 21,
+    "flower": 22,
+    "block_frame": 23
+  }
+}

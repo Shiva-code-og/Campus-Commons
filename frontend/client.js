@@ -732,7 +732,7 @@ function profileCalendar(studentId) {
 async function studentProfile() {
   const id = params.get('id') || session.profile.id
   const own = id === session.profile.id
-  const [{ student }, { connections }] = await Promise.all([api('people/' + part(id)), api('connections')])
+  const [{ student }, { connections }, git] = await Promise.all([api('people/' + part(id)), api('connections'), api('git-lab/badges/' + part(id)).catch(() => ({ badges: [] }))])
   const relation = connections.find(connection => connection.id === student.id)
   const topics = profileTopics(student)
   const links = [['github','GitHub'],['linkedin','LinkedIn'],['portfolio','Portfolio']].filter(([key]) => student[key])
@@ -754,6 +754,7 @@ async function studentProfile() {
         <p class="profile-activity-summary muted" role="status"></p><div class="profile-calendar-result"></div></section>
       <div class="profile-columns">
         <div class="stack"><section class="panel"><h2>About</h2><p class="preserve">${safe(student.bio || 'No bio added yet.')}</p></section>
+          ${git.badges.length ? `<section class="panel profile-git"><h2>Git Lab</h2><p class="muted">${git.xp} XP · ${git.badges.length} badge${git.badges.length === 1 ? '' : 's'}</p><ul class="profile-git-badges">${git.badges.map(badge => `<li><span aria-hidden="true">${badge.emoji}</span>${safe(badge.title)}</li>`).join('')}</ul></section>` : ''}
           ${[['experience','Project experience'],['achievements','Achievements']].filter(([key]) => student[key]).map(([key,label]) =>
             `<section class="panel"><h2>${label}</h2><p class="preserve">${safe(student[key])}</p></section>`).join('')}</div>
         <section class="panel profile-topics"><h2>Skills &amp; interests</h2>

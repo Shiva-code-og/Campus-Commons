@@ -89,7 +89,8 @@ const contentTypes = new Map([
   ['/vendor/inter-latin.woff2', 'font/woff2'],
   ['/vendor/manrope-latin.woff2', 'font/woff2'],
   ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'git-lab-client.js', 'git-world.js', 'gitcraft-client.js', 'gitcraft/gitcraft.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js', 'vendor/phaser.js'].map(file => ['/' + file, 'text/javascript']),
-  ...['identity_station', 'hanging_lamp', 'chest', 'core_pedestal', 'desk_set', 'bookshelf'].map(name => ['/gitcraft/assets/' + name + '.glb', 'model/gltf-binary']),
+  ...['identity_station', 'hanging_lamp', 'chest', 'core_pedestal', 'desk_set', 'bookshelf', 'player', 'gitto'].map(name => ['/gitcraft/assets/' + name + '.glb', 'model/gltf-binary']),
+  ['/gitcraft/assets/textures/atlas.png', 'image/png'], ['/gitcraft/assets/textures/atlas-height.png', 'image/png'], ['/gitcraft/assets/textures/atlas.json', 'application/json'],
 ])
 const staticAssets = new Map()
 for (const [path, type] of serveFrontend ? contentTypes : []) {

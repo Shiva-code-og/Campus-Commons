@@ -3,6 +3,8 @@
 // git commit saves the world, git switch swaps in a parallel world, and git merge combines two of them.
 // Blocks changed differently on two branches become glowing conflict blocks until the player decides.
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+const mergeCross = () => mergeGeometries([new THREE.PlaneGeometry(.9, .9).rotateY(Math.PI / 4), new THREE.PlaneGeometry(.9, .9).rotateY(-Math.PI / 4)]).translate(0, -.05, 0)
 
 export const ZONE = { x0: -8, x1: 7, z0: 14, z1: 29, top: 9 }
 export const BLOCKS = [
@@ -23,19 +25,13 @@ export function starterFiles() {
   return files
 }
 
-export function createGarden(scene, mat) {
+export function createGarden(scene, mat, pack) {
   const group = new THREE.Group()
   scene.add(group)
   const cube = new THREE.BoxGeometry(1, 1, 1)
   const m4 = new THREE.Matrix4()
 
-  // Ground: grass outside the zone, a darker soil-and-grass build zone with a stone border.
-  const ground = []
-  for (let x = -18; x < 18; x++) for (let z = 9; z < 44; z++) ground.push([x, z])
-  const grass = new THREE.InstancedMesh(cube, mat.grass, ground.length)
-  ground.forEach(([x, z], i) => { m4.makeTranslation(x + .5, -.5, z + .5); grass.setMatrixAt(i, m4) })
-  grass.receiveShadow = true
-  group.add(grass)
+  // The ground is the world's terrain (world.js); the garden adds a stone border around the build zone.
   const border = []
   for (let x = ZONE.x0 - 1; x <= ZONE.x1 + 1; x++) for (const z of [ZONE.z0 - 1, ZONE.z1 + 1]) border.push([x, z])
   for (let z = ZONE.z0; z <= ZONE.z1; z++) for (const x of [ZONE.x0 - 1, ZONE.x1 + 1]) border.push([x, z])
@@ -47,34 +43,22 @@ export function createGarden(scene, mat) {
   const zonePlane = new THREE.Mesh(new THREE.PlaneGeometry(ZONE.x1 - ZONE.x0 + 1, ZONE.z1 - ZONE.z0 + 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ visible: false }))
   zonePlane.position.set((ZONE.x0 + ZONE.x1 + 1) / 2, .001, (ZONE.z0 + ZONE.z1 + 1) / 2)
   group.add(zonePlane)
-  // Decoration beyond the zone: a few trees.
-  const deco = new THREE.Group(); group.add(deco)
-  for (const [x, z] of [[-14, 12], [13, 13], [-13, 33], [12, 36], [-6, 39], [5, 41], [15, 24], [-16, 22]]) {
-    for (let y = 0; y < 4; y++) { const t = new THREE.Mesh(cube, mat.woodDark); t.position.set(x + .5, y + .5, z + .5); t.castShadow = true; deco.add(t) }
-    const crown = new THREE.Mesh(new THREE.BoxGeometry(3, 2, 3), mat.leaves); crown.position.set(x + .5, 4.5, z + .5); crown.castShadow = true; deco.add(crown)
-  }
-
-  // The gate back to the lab: a stone arch with a glowing portal.
-  const gate = new THREE.Group(); gate.position.set(-10.5, 0, 13); gate.rotation.y = Math.PI / 2; group.add(gate)
-  for (const x of [-1.6, 1.6]) { const pillar = new THREE.Mesh(new THREE.BoxGeometry(.7, 3.4, .7), mat.brickDark); pillar.position.set(x, 1.7, 0); pillar.castShadow = true; gate.add(pillar) }
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(4, .7, .7), mat.brickDark); lintel.position.y = 3.75; gate.add(lintel)
-  const portal = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 3.4), new THREE.MeshBasicMaterial({ color: 0x00c8ff, transparent: true, opacity: .3, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }))
-  portal.position.y = 1.7; gate.add(portal)
-
   // Block materials.
   const std = o => new THREE.MeshStandardMaterial(o)
   const materials = {
-    grass: mat.grass, stone: mat.brick, wood: mat.woodDark, planks: mat.wood, leaves: mat.leaves,
-    glass: new THREE.MeshPhysicalMaterial({ color: 0xcfe8ff, roughness: .05, transparent: true, opacity: .35, envMapIntensity: 1.5 }),
-    snow: std({ color: 0xf3f7fb, roughness: .9 }),
-    water: std({ color: 0x2f7fd8, roughness: .1, metalness: .1, transparent: true, opacity: .75 }),
-    lamp: std({ color: 0x221100, emissive: 0xffb050, emissiveIntensity: 2.6 }),
-    flower: std({ color: 0xff4f6d, roughness: .6, emissive: 0x401018, emissiveIntensity: .4 }),
+    grass: mat.grass, stone: mat.cobble, wood: [mat.log, mat.log, mat.logTop, mat.logTop, mat.log, mat.log], planks: mat.wood, leaves: mat.leaves,
+    glass: pack?.get('glass') ? std({ map: pack.get('glass').map, transparent: true, alphaTest: .02, roughness: .1, depthWrite: false })
+      : new THREE.MeshPhysicalMaterial({ color: 0xcfe8ff, roughness: .05, transparent: true, opacity: .35, envMapIntensity: 1.5 }),
+    snow: mat.snow, water: mat.water, lamp: mat.lamp,
+    flower: pack?.get('flower') ? std({ map: pack.get('flower').map, alphaTest: .5, side: THREE.DoubleSide, roughness: .7 })
+      : std({ color: 0xff4f6d, roughness: .6, emissive: 0x401018, emissiveIntensity: .4 }),
     conflict: std({ color: 0x220000, emissive: 0xff2a1a, emissiveIntensity: 2.5, transparent: true, opacity: .9 }),
   }
   const meshes = {}
   for (const [type, material] of Object.entries(materials)) {
-    const mesh = new THREE.InstancedMesh(type === 'flower' ? new THREE.BoxGeometry(.4, .6, .4).translate(0, -.2, 0) : cube, material, 700)
+    // Flowers are two crossed sprites (or a small block without a texture pack); everything else is a cube.
+    const flowerGeometry = pack?.get('flower') ? mergeCross() : new THREE.BoxGeometry(.4, .6, .4).translate(0, -.2, 0)
+    const mesh = new THREE.InstancedMesh(type === 'flower' ? flowerGeometry : cube, material, 700)
     mesh.count = 0; mesh.castShadow = type !== 'glass' && type !== 'water'; mesh.receiveShadow = true
     mesh.userData.type = type; mesh.userData.coords = []
     group.add(mesh); meshes[type] = mesh
@@ -173,6 +157,6 @@ export function createGarden(scene, mat) {
     group, setFiles, aim, update, colliders, meshes,
     get aimed() { return aimed },
     hideHighlight() { highlight.visible = false },
-    spawn: new THREE.Vector3(.5, 0, 13.2), gateAt: new THREE.Vector3(-10.5, 0, 13), screenAt: new THREE.Vector3(0, 5.6, 32.5),
+    screenAt: new THREE.Vector3(0, 5.6, 32.5),
   }
 }

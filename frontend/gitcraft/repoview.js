@@ -81,24 +81,29 @@ function statusOf(state, git) {
 export function createRepoView(scene, mat, { Git, coreAt }) {
   const group = new THREE.Group()
   scene.add(group)
-  const folderAt = new THREE.Vector3(-5, 0, -1.1), stageAt = new THREE.Vector3(0, 0, .45)
+  const folderAt = new THREE.Vector3(-6, 0, -4.2), stageAt = new THREE.Vector3(0, 0, -4.2)
   const wall = { x0: -7.4, dx: 1.7, y0: 2.35, dy: 1.25, z: -7.4 }
   const wallPos = (depth, lane) => new THREE.Vector3(wall.x0 + depth * wall.dx, wall.y0 + lane * wall.dy, wall.z)
 
   // Zone pads and their signs.
   const pad = (at, w, d, material) => { const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, .06, d), material); mesh.position.set(at.x, .03, at.z); mesh.receiveShadow = true; group.add(mesh) }
   const padTrimBlue = new THREE.MeshStandardMaterial({ color: 0x06121a, emissive: 0x00c8ff, emissiveIntensity: .9 })
-  pad(folderAt, 4.4, 2.6, mat.woodDark)
-  pad(stageAt, 2.8, 1.5, padTrimBlue)
+  pad(folderAt, 4.2, 2.6, mat.woodDark)
+  pad(stageAt, 3.2, 2.2, padTrimBlue)
   const sign = (text, at, color, rotY = 0) => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.9, .5), new THREE.MeshBasicMaterial({ map: tag(text, color, '#10131c'), transparent: true, toneMapped: false }))
     mesh.position.copy(at); mesh.rotation.y = rotY; group.add(mesh)
     const post = new THREE.Mesh(new THREE.BoxGeometry(.08, at.y, .08), mat.metal); post.position.set(at.x, at.y / 2, at.z - .02); group.add(post)
   }
-  sign('YOUR FOLDER', new THREE.Vector3(folderAt.x, 1.7, folderAt.z - 1.45), '#ffaa33')
-  // The staging label is painted on the floor in front of the pad, so it never blocks the view.
-  const stageLabel = new THREE.Mesh(new THREE.PlaneGeometry(2.2, .58), new THREE.MeshBasicMaterial({ map: tag('STAGING AREA', '#00c8ff', '#10131c'), transparent: true, toneMapped: false }))
-  stageLabel.rotation.x = -Math.PI / 2; stageLabel.position.set(stageAt.x, .07, stageAt.z + 1.1); group.add(stageLabel)
+  // Labels painted on the floor in front of each station, so they never block the big screen.
+  const floorLabel = (text, at, color, width) => {
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(width, width * .26), new THREE.MeshBasicMaterial({ map: tag(text, color, '#10131c'), transparent: true, toneMapped: false }))
+    label.rotation.x = -Math.PI / 2; label.position.set(at.x, .07, at.z + 1.65); group.add(label)
+  }
+  floorLabel('1 · YOUR FOLDER', folderAt, '#ffaa33', 2.6)
+  floorLabel('2 · STAGING AREA', stageAt, '#00c8ff', 2.6)
+  floorLabel('3 · REPOSITORY', new THREE.Vector3(coreAt.x, 0, stageAt.z), '#a46ad8', 2.6)
+
   // Dynamic content.
   const dynamic = new THREE.Group(); group.add(dynamic)
   const ghost = new THREE.Group(); group.add(ghost)
@@ -110,12 +115,17 @@ export function createRepoView(scene, mat, { Git, coreAt }) {
   const fileMeshes = new Map(), commitMeshes = new Map()
   let conflicted = []
   const tweens = []
-  const clearGroup = g => { for (const child of [...g.children]) { g.remove(child); child.traverse(o => { if (o.isMesh || o.isLineSegments) { o.geometry.dispose(); if (o.material !== commitMat && o.material !== commitHead && o.material !== linkMat && o.material !== ghostMat && o.material !== headMat) o.material.dispose?.() } }) } }
+  const clearGroup = g => { for (const child of [...g.children]) { g.remove(child); child.traverse(o => { if ((o.isMesh || o.isLineSegments) && !o.userData.cached) { o.geometry.dispose(); if (o.material !== commitMat && o.material !== commitHead && o.material !== linkMat && o.material !== ghostMat && o.material !== headMat) o.material.dispose?.() } }) } }
 
+  // Materials and shapes are cached and reused: deleting the last user of a shader makes the browser recompile
+  // it, which caused a visible stutter after every command.
+  const materialCache = new Map(), geometryCache = new Map()
   function box(texture, size) {
-    const material = new THREE.MeshStandardMaterial({ map: texture, emissive: 0xffffff, emissiveMap: texture, emissiveIntensity: .3, roughness: .55 })
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), material)
+    if (!materialCache.has(texture)) materialCache.set(texture, new THREE.MeshStandardMaterial({ map: texture, emissive: 0xffffff, emissiveMap: texture, emissiveIntensity: .3, roughness: .55 }))
+    if (!geometryCache.has(size)) geometryCache.set(size, new THREE.BoxGeometry(size, size, size))
+    const mesh = new THREE.Mesh(geometryCache.get(size), materialCache.get(texture))
     mesh.castShadow = true
+    mesh.userData.cached = true
     return mesh
   }
   function link(a, b) {
@@ -137,7 +147,7 @@ export function createRepoView(scene, mat, { Git, coreAt }) {
     clearGroup(dynamic); fileMeshes.clear(); commitMeshes.clear()
     ;[...files].forEach(([name, status], i) => {
       const mesh = box(fileTexture(name, status), .62)
-      mesh.position.set(folderAt.x - 1.5 + (i % 4) * 1.0, .45, folderAt.z - .55 + Math.floor(i / 4) * 1.0)
+      mesh.position.set(folderAt.x - 1.5 + (i % 4) * 1.0, .45, folderAt.z - .6 + Math.floor(i / 4) * 1.0)
       dynamic.add(mesh); fileMeshes.set(name, mesh)
     })
     conflicted = [...files].filter(([, status]) => status === 'conflict').map(([name]) => fileMeshes.get(name))
@@ -162,7 +172,7 @@ export function createRepoView(scene, mat, { Git, coreAt }) {
           const copy = box(fileTexture(name, 'staged'), .45)
           copy.position.set(stageAt.x - .9 + (i % 3) * .9, .38, stageAt.z - .3 + Math.floor(i / 3) * .7)
           dynamic.add(copy)
-          fly(copy, copy.position.clone(), coreAt.clone(), .9, () => { dynamic.remove(copy); copy.geometry.dispose(); copy.material.dispose() })
+          fly(copy, copy.position.clone(), coreAt.clone(), .9, () => { dynamic.remove(copy) })
         })
       }
     }

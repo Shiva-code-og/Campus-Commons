@@ -10,11 +10,12 @@ const files = [
   ['node_modules/socket.io-client/dist/socket.io.esm.min.js', 'vendor/socket.io.js'],
   ['node_modules/phaser/dist/phaser.esm.min.js', 'vendor/phaser.js'],
   ['node_modules/three/LICENSE', 'vendor/three-license.txt'],
-  ...['identity_station', 'hanging_lamp', 'chest', 'core_pedestal', 'desk_set', 'bookshelf'].map(name => ['gitcraft/assets/' + name + '.glb', 'gitcraft/assets/' + name + '.glb']),
+  ...['identity_station', 'hanging_lamp', 'chest', 'core_pedestal', 'desk_set', 'bookshelf', 'player', 'gitto'].map(name => ['gitcraft/assets/' + name + '.glb', 'gitcraft/assets/' + name + '.glb']),
+  ...['atlas.png', 'atlas-height.png', 'atlas.json'].map(name => ['gitcraft/assets/textures/' + name, 'gitcraft/assets/textures/' + name]),
 ]
 await mkdir(new URL('./dist/vendor/', import.meta.url), { recursive: true })
 await mkdir(new URL('./dist/icons/', import.meta.url), { recursive: true })
-await mkdir(new URL('./dist/gitcraft/assets/', import.meta.url), { recursive: true })
+await mkdir(new URL('./dist/gitcraft/assets/textures/', import.meta.url), { recursive: true })
 // GitCraft is the only bundled module: three.js add-ons import 'three' by name, which needs a bundler.
 // It is loaded on the GitCraft page only. Its output is part of the service worker hash below.
 const { build } = await import('esbuild')

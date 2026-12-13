@@ -202,3 +202,60 @@ export function noiseTexture(seed = 23, contrast = .25) {
   })
   return texture(canvas, { color: true })
 }
+
+// ----- Texture pack (assets/textures/atlas.png + atlas-height.png + atlas.json) -------------------------------------
+// Each 16-px tile becomes its own repeating texture (scaled up with hard pixels, so mipmaps stay clean), with a
+// normal map built from the height atlas. Returns null if the pack is missing, so callers keep their fallbacks.
+function loadImage(url) {
+  return new Promise((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = reject; image.src = url })
+}
+export async function loadPack(base = '/gitcraft/assets/textures/') {
+  try {
+    const [meta, atlas, height] = await Promise.all([
+      fetch(base + 'atlas.json').then(r => { if (!r.ok) throw new Error('no pack'); return r.json() }),
+      loadImage(base + 'atlas.png'), loadImage(base + 'atlas-height.png').catch(() => null),
+    ])
+    const size = meta.tileSize, scale = 4, out = size * scale
+    const tile = (image, index) => {
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = out
+      const ctx = canvas.getContext('2d'); ctx.imageSmoothingEnabled = false
+      ctx.drawImage(image, (index % meta.columns) * size, Math.floor(index / meta.columns) * size, size, size, 0, 0, out, out)
+      return canvas
+    }
+    const normalFrom = heightCanvas => {
+      const ctx = heightCanvas.getContext('2d'), data = ctx.getImageData(0, 0, out, out).data
+      const h = (x, y) => data[(((y + out) % out) * out + (x + out) % out) * 4] / 255
+      return canvasOf(out, pixels => {
+        for (let y = 0; y < out; y++) for (let x = 0; x < out; x++) {
+          const dx = (h(x + scale, y) - h(x - scale, y)) * 2.2, dy = (h(x, y + scale) - h(x, y - scale)) * 2.2
+          const len = Math.hypot(dx, dy, 1), i = (y * out + x) * 4
+          pixels[i] = (-dx / len * .5 + .5) * 255; pixels[i + 1] = (dy / len * .5 + .5) * 255; pixels[i + 2] = (1 / len * .5 + .5) * 255; pixels[i + 3] = 255
+        }
+      })
+    }
+    const cache = new Map()
+    return {
+      names: Object.keys(meta.tiles),
+      has: name => name in meta.tiles,
+      // { map, normalMap } for a tile, or null if the pack has no such tile.
+      get(name) {
+        if (!(name in meta.tiles)) return null
+        if (cache.has(name)) return cache.get(name)
+        const index = meta.tiles[name]
+        const map = texture(tile(atlas, index), { color: true })
+        const result = { map, transparent: tileHasAlpha(atlas, index, meta) }
+        if (height) result.normalMap = texture(normalFrom(tile(height, index)))
+        cache.set(name, result)
+        return result
+      },
+    }
+  } catch { return null }
+}
+function tileHasAlpha(image, index, meta) {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = meta.tileSize
+  const ctx = canvas.getContext('2d')
+  ctx.drawImage(image, (index % meta.columns) * meta.tileSize, Math.floor(index / meta.columns) * meta.tileSize, meta.tileSize, meta.tileSize, 0, 0, meta.tileSize, meta.tileSize)
+  const data = ctx.getImageData(0, 0, meta.tileSize, meta.tileSize).data
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return true
+  return false
+}

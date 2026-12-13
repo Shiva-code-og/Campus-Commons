@@ -47,3 +47,27 @@ These props were built in Blender 5.3.1 using MCP for Blender. They are original
 - **Desk set:** the chair stands at the front (+Z), so the bounds run from -0.45 to 0.99 on Z, off centre.
 - **Bookshelf:** books are unbeveled to keep the triangle count down. Every other box is beveled.
 - **Compression:** none. The files total about 1.16 MB raw. Running `gltf-transform` with meshopt or quantization should bring that down a lot.
+
+# Block texture pack (`textures/`)
+
+One 16 px pixel-art pack for the voxel world. Sample it with nearest-neighbour filtering at 1 tile = 1 metre.
+
+| File | What it is |
+|---|---|
+| `atlas.png` | 128 x 48 RGBA, 8 columns x 3 rows of 16 x 16 tiles, row-major |
+| `atlas-height.png` | Same layout, 8-bit grayscale height. White is raised (brick faces, boards, stones), black is seams and mortar. Use it to build normal maps. Transparent pixels are 0. |
+| `atlas.json` | `{"tileSize":16,"columns":8,"rows":3,"tiles":{name: index}}` |
+| `make_atlas.py` | The generator (Pillow). `python make_atlas.py` rewrites the three files. `--preview DIR` also writes preview sheets, a seam report and mock scenes. |
+
+Tile order: grass_top, grass_side, dirt, stone, cobble, stone_brick, lab_brick, lab_brick_dark, lab_floor, oak_planks, dark_planks, log_side, log_top, leaves, glass, sand, snow, water, gravel_path, metal_panel, roof_shingles, lamp, flower, block_frame.
+
+- **Transparency:** `leaves` has 8 fully transparent pixels (use alpha test). `glass` has a solid frame and a see-through middle (alpha 46 to 200), so it needs alpha blending. `flower` is a sprite on alpha 0. `block_frame` has an alpha-0 middle.
+- **Tiling:** the natural tiles (grass_top, dirt, stone, sand, snow, water, leaves, gravel_path, cobble, log_side) wrap seamlessly on all four edges. Brick, plank, floor and shingle courses continue across tile edges. Only `grass_side` is meant to be used one block high, with `dirt` underneath. Its bottom edge matches the top of `dirt`.
+- **Lighting:** light is baked in softly from the top-left: highlights on top/left edges, shadows on bottom/right.
+- **Palette:** hue-shifted ramps around gunmetal #202833, stone #56616B, Git orange #FF8A1A / #FFAA33, energy blue #00C8FF and success green #39E875, plus earthy greens, browns, warm brick, sand and snow. All ramps are listed at the top of `make_atlas.py`.
+
+## Licence and sources
+
+- Every tile is original work, painted in code by `make_atlas.py` for GitCraft.
+- No third-party images were used or sampled. That includes no Minecraft textures and no Kenney packs. Kenney's CC0 packs were not downloaded.
+- No attribution is owed to anyone. The pack is covered by the same terms as the rest of this repository.

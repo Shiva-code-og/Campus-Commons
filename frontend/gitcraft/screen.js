@@ -194,7 +194,7 @@ export function createScreen(scene, { width = 8.4, height = 3.5, at = new THREE.
       const bannerUp = Boolean(flashText) && performance.now() < flashUntil
       if (idle > .35 && bannerUp === bannerShown) return
       clock += dt
-      if (clock < 1 / 30) return
+      if (clock < 1 / 24) return
       draw(Math.min(clock, .1))
       bannerShown = bannerUp
       idle = motion > .05 ? 0 : idle + clock

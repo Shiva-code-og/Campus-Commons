@@ -357,3 +357,25 @@ The full playthrough (`gc-full.mjs`) passes. It also checks the full-size screen
 | Browser `gc-garden.mjs`: book content and terminal filling, all garden experiments, conflict block, snow vanishing on `switch main` and returning on merge | All pass |
 | Browser `gc-full.mjs` (21 levels) | All pass |
 | Backend suite | Pass |
+
+## 14. Verified XP, leaderboard and badges
+
+**Server-checked progress** (`backend/git-lab-verify.mjs`):
+- Both games (GitCraft and the 2D Git Quest) send the commands of the attempt with every saved level.
+- The server replays them on the same engine, imported from `frontend/git-lab-client.js`, with a fallback to the built copy in container images. It saves only if the replay completes the level.
+- Limits: at most 200 commands of 300 characters each, strings only.
+- A fake or half-done claim gets HTTP 422 with "Play it again from the start".
+- XP is computed on the server and stored (migration `0024_git_lab_board.sql`). Levels saved before this change keep their XP.
+
+**Leaderboard:**
+- `GET /api/git-lab/leaderboard?scope=campus|all` returns the top 20 plus your own rank.
+- It shows names, colleges, XP and badge emojis only, never emails.
+- Suspended or deleted accounts and students who opted out are excluded.
+
+**Opt-out:** `PUT /api/git-lab/settings {leaderboard}` takes you off the board and hides your badges on your profile. You still see them yourself.
+
+**Badges:** 🌱 First Commit, 🕰️ History Reader, 🌿 Branch Explorer, 🔀 Merge Master, ☁️ Remote Ready, 🧯 Conflict Resolver, 🎓 Git Graduate, ✅ Real GitHub. They appear on the Git Lab page and on student profiles (`GET /api/git-lab/badges/:id`).
+
+**Tests:**
+- `git-lab-board.test.mjs`: the replay accepts all 21 levels and refuses fakes, partial and malformed submissions; badges; XP; campus and all-campus ranking; opt-out; no emails on the board.
+- Browser: a fake claim gets 422, a 2D Git Quest save passes the check, all 21 GitCraft saves pass the replay, and the board and profile render.

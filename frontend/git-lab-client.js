@@ -629,14 +629,44 @@ export async function gitLab({ app, params, page, show, api, safe, notify, sessi
         <div><small>World ${index + 1}</small><h2>${world.title}</h2><p class="muted">${world.blurb}</p></div><span class="gl-count">${finished}/${world.levels.length}</span></header>
         <ol>${world.levels.map(level => `<li><a href="/?page=git-quest&level=${level.id}" class="${done.has(level.id) ? 'is-done' : ''}">
           <span class="gl-tick">${done.has(level.id) ? '✓' : level.type === 'lesson' ? '📘' : '🎯'}</span><span class="gl-name">${safe(level.title)}</span><small>${level.type === 'lesson' ? 'Lesson' : 'Challenge'}</small></a></li>`).join('')}</ol></article>`
-    }).join('')}</div>`)
+    }).join('')}</div>
+    <div class="gl-social">
+      <section class="panel gl-board"><header><h2>🏆 Leaderboard</h2><nav class="gl-scope" aria-label="Leaderboard scope">
+        <button type="button" data-scope="campus" aria-pressed="true">My campus</button><button type="button" data-scope="all" aria-pressed="false">All campuses</button></nav></header>
+        <ol class="gl-board-list" id="gl-board-list"><li class="muted">Loading…</li></ol>
+        <label class="gl-optout"><input type="checkbox" id="gl-onboard" ${progress.on_board === false ? '' : 'checked'}> Show me on the leaderboard and my badges on my profile</label>
+        <p class="muted gl-fair">XP counts only levels the server has replayed and checked. Only names, colleges and XP are shown.</p></section>
+      <section class="panel gl-badges"><h2>🎖️ Your badges</h2>${progress.badges?.length
+        ? `<ul>${progress.badges.map(badge => `<li><span aria-hidden="true">${badge.emoji}</span>${safe(badge.title)}</li>`).join('')}</ul>`
+        : '<p class="muted">Finish "Save a snapshot" to earn your first badge, 🌱 First Commit.</p>'}</section>
+    </div>`)
+  loadBoard('campus')
+  document.querySelector('.gl-scope').addEventListener('click', event => {
+    const button = event.target.closest('[data-scope]'); if (!button) return
+    document.querySelectorAll('.gl-scope button').forEach(item => item.setAttribute('aria-pressed', String(item === button)))
+    loadBoard(button.dataset.scope)
+  })
+  document.getElementById('gl-onboard').addEventListener('change', async event => {
+    try { await api('git-lab/settings', 'PUT', { leaderboard: event.target.checked }); loadBoard(document.querySelector('.gl-scope [aria-pressed="true"]').dataset.scope) }
+    catch (error) { event.target.checked = !event.target.checked; notify(error.message) }
+  })
+  async function loadBoard(scope) {
+    const list = document.getElementById('gl-board-list')
+    try {
+      const board = await api('git-lab/leaderboard' + (scope === 'all' ? '?scope=all' : ''))
+      list.innerHTML = board.top.length ? board.top.map(row => `<li class="${row.you ? 'is-you' : ''}"><b>#${row.rank}</b><a href="/?page=profile&id=${encodeURIComponent(row.id)}">${safe(row.name)}</a>
+        <small>${safe(row.college)}</small><span class="gl-board-badges">${row.badges.join(' ')}</span><strong>${row.xp} XP</strong></li>`).join('')
+        : `<li class="muted">${scope === 'all' ? 'No one is on the board yet.' : `No one from ${safe(board.college || 'your campus')} yet. Finish a level to be first!`}</li>`
+      if (board.me.rank && !board.top.some(row => row.you)) list.insertAdjacentHTML('beforeend', `<li class="is-you"><b>#${board.me.rank}</b><span>You</span><small></small><span></span><strong>${board.me.xp} XP</strong></li>`)
+    } catch (error) { list.innerHTML = `<li class="muted">${safe(error.message)}</li>` }
+  }
 
   function game(levelId) {
     const level = LEVELS.find(item => item.id === levelId) || LEVELS[0]
     const index = LEVELS.indexOf(level)
     const target = level.type === 'challenge' ? targetOf(level) : null
     const showWorkshop = level.view !== 'graph'
-    let state, step = 0, finished = false, world = null, typing = null
+    let state, step = 0, finished = false, world = null, typing = null, transcript = []
     const history = []
     let historyIndex = 0
     document.body.classList.add('game-mode')
@@ -689,7 +719,7 @@ export async function gitLab({ app, params, page, show, api, safe, notify, sessi
       else speak('Look at the blueprint at the top of the screen. Change the world until it matches it. Every command you learned is allowed!')
     }
     function reset() {
-      state = level.start(); step = 0; finished = false
+      state = level.start(); step = 0; finished = false; transcript = []
       output.innerHTML = ''
       $('gx-success').hidden = true
       print(level.type === 'lesson' ? `The command: ${level.command}` : 'Make your world match the blueprint. Type help to see every command.', 'gq-muted')
@@ -728,9 +758,10 @@ export async function gitLab({ app, params, page, show, api, safe, notify, sessi
       $('gx-success').innerHTML = `<div class="gq-win">🏆</div><div><h3>${level.type === 'lesson' ? 'Lesson complete!' : 'Challenge solved!'}</h3><p>${first ? `+${xpOf(level)} XP · ` : ''}${nextLevel ? `Next: ${safe(nextLevel.title)}` : 'You finished Git Quest!'}</p></div>
         ${nextLevel ? `<a class="button primary" href="/?page=git-quest&level=${nextLevel.id}">Next level →</a>` : '<a class="button primary" href="/?page=git-lab&view=setup">Set up real Git →</a>'}`
       $('gx-success').scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-      if (first) api('git-lab/level', 'PUT', { level: level.id }).catch(() => notify('Progress could not be saved. Check your connection.'))
+      if (first) api('git-lab/level', 'PUT', { level: level.id, commands: transcript }).catch(error => notify(error?.message || 'Progress could not be saved. Check your connection.'))
     }
     function execute(line) {
+      if (!finished && transcript.length < 200) transcript.push(line)
       const prev = JSON.parse(JSON.stringify(state))
       world?.sound.play('type')
       print((state.initialized ? `(${state.head}) $ ` : '$ ') + line, 'gq-cmd')

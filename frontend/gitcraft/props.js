@@ -226,3 +226,67 @@ export function monitorScreen() {
     ctx.fillStyle = '#7fe3ff'; ctx.fillText('> _', 14, 76)
   })
 }
+
+// Gitto 2.0: the Blender robot (gitto.glb) with an animated face drawn on his visor screen.
+// Returns { root, setFace(expression), play(name), update(dt) } or null if the model can't load.
+export async function loadGitto(url) {
+  let gltf
+  try { gltf = await loader.loadAsync(url) } catch { return null }
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128
+  const ctx = canvas.getContext('2d')
+  const faceTexture = new THREE.CanvasTexture(canvas); faceTexture.colorSpace = THREE.SRGBColorSpace
+  const faceMaterial = new THREE.MeshBasicMaterial({ map: faceTexture, toneMapped: false })
+  let blink = 0, expression = 'happy'
+  const draw = () => {
+    ctx.fillStyle = '#0b1020'; ctx.fillRect(0, 0, 128, 128)
+    ctx.fillStyle = ctx.strokeStyle = expression === 'worried' ? '#ffb347' : '#5fe0ff'
+    ctx.lineWidth = 9; ctx.lineCap = 'round'
+    const eye = x => {
+      if (blink > 0) { ctx.beginPath(); ctx.moveTo(x - 13, 58); ctx.lineTo(x + 13, 58); ctx.stroke(); return }
+      if (expression === 'happy' || expression === 'proud') { ctx.beginPath(); ctx.arc(x, 66, 14, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke() }
+      else if (expression === 'thinking') { ctx.fillRect(x - 11, x < 64 ? 50 : 56, 22, x < 64 ? 8 : 20) }
+      else { ctx.beginPath(); ctx.arc(x, 58, 12, 0, Math.PI * 2); ctx.fill() }
+    }
+    eye(40); eye(88)
+    if (expression === 'proud') { ctx.fillStyle = '#ffd36b'; for (const x of [40, 88]) { ctx.beginPath(); ctx.arc(x, 36, 5, 0, Math.PI * 2); ctx.fill() } }
+    if (expression === 'worried') { ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(26, 36); ctx.lineTo(52, 42); ctx.moveTo(102, 36); ctx.lineTo(76, 42); ctx.stroke() }
+    ctx.lineWidth = 6
+    ctx.beginPath()
+    if (expression === 'worried') { ctx.moveTo(48, 100); ctx.quadraticCurveTo(64, 90, 80, 100) }
+    else if (expression === 'thinking') { ctx.moveTo(52, 98); ctx.lineTo(76, 98) }
+    else { ctx.moveTo(46, 92); ctx.quadraticCurveTo(64, 108, 82, 92) }
+    ctx.stroke()
+    faceTexture.needsUpdate = true
+  }
+  draw()
+  const root = gltf.scene
+  root.traverse(o => {
+    if (!o.isMesh) return
+    o.castShadow = false
+    if (o.name === 'Screen' || o.material?.name === 'Screen') o.material = faceMaterial
+    if (/glow|thruster/i.test(o.material?.name || '')) o.material.emissiveIntensity = Math.max(2.5, o.material.emissiveIntensity || 0)
+  })
+  const mixer = new THREE.AnimationMixer(root)
+  const actions = Object.fromEntries(gltf.animations.map(clip => [clip.name, mixer.clipAction(clip)]))
+  for (const name of ['Wave', 'Point', 'Happy']) if (actions[name]) { actions[name].setLoop(THREE.LoopOnce, 1); actions[name].clampWhenFinished = true }
+  let current = null, oneShot = 0, blinkClock = 2
+  const play = (name, fade = .25) => {
+    if (!actions[name] || current === name) return
+    actions[name].reset().fadeIn(fade).play()
+    if (current) actions[current].fadeOut(fade)
+    current = name
+    if (['Wave', 'Point', 'Happy'].includes(name)) oneShot = actions[name].getClip().duration + .2
+  }
+  play(actions.Hover ? 'Hover' : Object.keys(actions)[0], 0)
+  return {
+    root, play,
+    setFace(next) { if (next !== expression) { expression = next; draw() } },
+    update(dt) {
+      mixer.update(dt)
+      if (oneShot > 0 && (oneShot -= dt) <= 0) play(expression === 'thinking' && actions.Think ? 'Think' : 'Hover')
+      blinkClock -= dt
+      if (blinkClock <= 0) { blink = .12; blinkClock = 2.5 + Math.random() * 3; draw() }
+      if (blink > 0 && (blink -= dt) <= 0) draw()
+    },
+  }
+}
