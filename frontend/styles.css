@@ -1464,3 +1464,62 @@ body.game-mode .workspace main { max-width: 1500px; padding-top: 14px; }
   .gx-where h1 { font-size: 1.15rem !important; }
   body.game-mode .workspace main { padding-bottom: 24px; }
 }
+
+/* ---------- Git World (Phaser game page) ---------- */
+body.game-mode .workspace .masthead { display: none; }
+body.game-mode .workspace main { padding-top: 12px; max-width: 1400px; }
+.gw { display: grid; gap: 12px; }
+.gw-screen { position: relative; aspect-ratio: 16 / 9; width: 100%; border-radius: 18px; overflow: hidden; background: #0b1026; box-shadow: 0 18px 50px #0b102655; }
+.gw-canvas, .gw-canvas canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; }
+.gw-loading { position: absolute; inset: 0; display: grid; place-content: center; gap: 12px; justify-items: center; color: #c7cbff; font-weight: 650; }
+.gw-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; align-items: center; gap: 10px; pointer-events: none; }
+.gw-top > * { pointer-events: auto; }
+.gw-pill { display: inline-flex; white-space: nowrap; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid #ffffff2e; background: #0b1026b3;
+  color: #fff !important; text-decoration: none; font-weight: 700; font-size: .88rem; backdrop-filter: blur(6px); }
+.gw-pill:hover { background: #1f2550d9 !important; border-color: #ffffff55 !important; }
+button.gw-pill { width: 40px; padding: 0; justify-content: center; }
+.gw-title { display: grid; padding: 4px 14px; border-radius: 14px; background: #0b1026b3; backdrop-filter: blur(6px); color: #fff; max-width: 46%; }
+.gw-title small { color: #a5b4fc; font-weight: 600; font-size: .72rem; }
+.gw-title b { font-family: "Manrope", sans-serif; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gw-xp { margin-left: auto; color: #fde68a !important; }
+.gw-quest { position: absolute; left: 12px; top: 70px; width: min(300px, 34%); max-height: calc(100% - 90px); overflow-y: auto; padding: 12px 14px; border-radius: 14px;
+  background: #0b1026c7; border: 1px solid #ffffff22; color: #e5e7ff; backdrop-filter: blur(8px); font-size: .84rem; }
+.gw-quest p { margin: 0 0 8px; line-height: 1.45; }
+.gw-quest-title { font-size: .7rem !important; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #a5b4fc; }
+.gw-small { color: #a5b4fc; font-size: .78rem; }
+.gw-quest ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.gw-quest li { display: flex; gap: 8px; align-items: center; opacity: .55; }
+.gw-quest li.is-current { opacity: 1; }
+.gw-quest li.is-done { opacity: .9; }
+.gw-quest li span { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: .7rem; font-weight: 800; background: #ffffff1f; }
+.gw-quest li.is-current span { background: #6d7cff; }
+.gw-quest li.is-done span { background: #16a34a; }
+.gw-quest code { font-size: .74rem; color: #c7d2fe; word-break: break-word; }
+.gw-quest-actions { display: flex; gap: 6px; }
+.gw-quest-actions button { min-height: 30px; padding: 0 10px; font-size: .78rem; background: #ffffff1a; border-color: #ffffff33; color: #fff; }
+.gw-quest .gx-solution { color: #e5e7ff; padding-left: 1.2em; margin-top: 8px; }
+.gw-bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; }
+.gw-mentor { display: flex; gap: 14px; padding: 16px; border-radius: 16px; background: linear-gradient(135deg, #1b1f4a, #2a3160); color: #e5e7ff; box-shadow: var(--shadow-md); min-height: 150px; }
+.gw-face { flex: none; width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; font-size: 2rem; background: #ffffff1a; animation: gw-bob 2.4s ease-in-out infinite; }
+@keyframes gw-bob { 50% { transform: translateY(-4px); } }
+.gw-speech { flex: 1; min-width: 0; }
+.gw-speech b { color: #a5b4fc; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; }
+.gw-speech p { margin: 4px 0 10px; line-height: 1.55; font-size: .98rem; min-height: 3em; }
+.gw-next { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: 12px; background: #0b1026; border: 1px solid #6d7cff66; }
+.gw-next span { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: #a5b4fc; }
+.gw-next code { flex: 1; min-width: 0; color: #fff; font-size: .9rem; word-break: break-word; }
+.gw-next button { min-height: 34px; padding: 0 14px; flex: none; }
+.gw .gq-output { height: 170px; }
+.gw .gx-success { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .gw-face { animation: none; } }
+@media (max-width: 900px) { .gw-bottom { grid-template-columns: 1fr; } }
+@media (max-width: 760px) {
+  body.game-mode .workspace main { padding: 8px 8px 24px; }
+  .gw-screen { border-radius: 12px; aspect-ratio: 4 / 3; }
+  .gw-quest { display: none; }
+  .gw-title { max-width: 60%; }
+  .gw-title small { display: none; }
+  .gw-xp { display: none; }
+  .gw-mentor { min-height: 0; padding: 12px; }
+  .gw-face { width: 42px; height: 42px; font-size: 1.5rem; }
+}

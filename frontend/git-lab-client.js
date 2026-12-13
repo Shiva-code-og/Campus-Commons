@@ -630,85 +630,120 @@ export async function gitLab({ app, params, page, show, api, safe, notify, sessi
     const level = LEVELS.find(item => item.id === levelId) || LEVELS[0]
     const index = LEVELS.indexOf(level)
     const target = level.type === 'challenge' ? targetOf(level) : null
-    let state, step = 0, finished = false
+    const showWorkshop = level.view !== 'graph'
+    let state, step = 0, finished = false, world = null, typing = null
     const history = []
     let historyIndex = 0
     document.body.classList.add('game-mode')
-    show(`<div class="gx">
-      <header class="gx-bar"><a class="button" href="/?page=git-lab">← Git Lab</a>
-        <div class="gx-where"><small>${level.world.emoji} ${safe(level.world.title)} · ${level.type === 'lesson' ? 'Lesson' : 'Challenge'} · level ${index + 1} of ${LEVELS.length}</small><h1>${safe(level.title)}</h1></div>
-        <span class="badge">+${xpOf(level)} XP</span></header>
-      <div class="gx-grid">
-        <section class="gx-side">
-          ${level.type === 'lesson' ? `<div class="panel gx-card"><p class="gx-label">The command</p><code class="gx-cmd">${safe(level.command)}</code>
-            <p><b>What it does:</b> ${safe(level.what)}</p><p class="gx-under"><b>Underneath:</b> ${safe(level.under)}</p></div>
-            <div class="panel gx-card"><p class="gx-label">Try it, step by step</p><ol class="gx-steps">${level.steps.map((item, n) => `<li data-step="${n}"><span class="gx-num">${n + 1}</span>
-              <div><div class="gx-try"><code>${safe(item.try)}</code><button type="button" data-use="${safe(item.try)}">Use</button></div><p class="gx-explain" hidden>${safe(item.explain)}</p></div></li>`).join('')}</ol></div>`
-          : `<div class="panel gx-card"><p class="gx-label">🎯 Your mission</p><p>${safe(level.story)}</p>
-            ${level.requireClean ? '<p class="muted">Finish with a clean working tree (git status: nothing to commit).</p>' : ''}
-            <div class="actions"><button type="button" id="gx-hint">💡 Show solution</button><button type="button" id="gx-reset">↺ Restart</button></div>
-            <ol class="gx-solution" id="gx-solution" hidden>${level.solution.map(line => `<li><code>${safe(line)}</code></li>`).join('')}</ol></div>`}
-          <div class="gx-success panel" id="gx-success" hidden></div>
-        </section>
-        <section class="gx-stage">
-          ${level.type === 'challenge' ? `<div class="gx-compare"><div class="panel gx-tree"><p class="gx-label">Your tree</p><div id="gx-mine" class="gx-canvas"></div></div>
-            <div class="panel gx-tree is-goal"><p class="gx-label">🎯 Goal tree</p><div class="gx-canvas">${graphSvg(target)}</div></div></div>`
-          : level.view !== 'stage' ? `<div class="panel gx-tree"><p class="gx-label">Commit tree: what is happening underneath</p><div id="gx-mine" class="gx-canvas"></div></div>` : ''}
-          ${level.view !== 'graph' ? '<div class="panel gx-tree"><p class="gx-label">Where your files are</p><div id="gx-areas"></div></div>' : ''}
-          <div class="gq-terminal" id="gx-terminal"><div class="gq-term-bar"><i></i><i></i><i></i><span>student@campus: ~/project</span></div>
-            <div class="gq-output" id="gx-output" role="log" aria-live="polite"></div>
-            <form id="gx-form" class="gq-input"><span class="gq-prompt" id="gx-prompt">$</span><input id="gx-command" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Type a command" placeholder="type a command, or help"></form></div>
-        </section>
-      </div></div>`)
+    show(`<div class="gw">
+      <div class="gw-screen" id="gw-screen">
+        <div class="gw-canvas" id="gw-canvas"></div>
+        <div class="gw-loading" id="gw-loading"><span class="loading-spinner" aria-hidden="true"></span>Building the world…</div>
+        <header class="gw-top"><a class="gw-pill" href="/?page=git-lab">← Git Lab</a>
+          <div class="gw-title"><small>${level.world.emoji} ${safe(level.world.title)} · ${level.type === 'lesson' ? 'Lesson' : 'Challenge'} ${index + 1}/${LEVELS.length}</small><b>${safe(level.title)}</b></div>
+          <span class="gw-pill gw-xp">+${xpOf(level)} XP</span><button type="button" class="gw-pill" id="gw-sound" aria-label="Toggle sound">🔊</button></header>
+        <aside class="gw-quest" id="gw-quest" aria-label="Quest"></aside>
+      </div>
+      <div class="gw-bottom">
+        <section class="gw-mentor" aria-live="polite"><div class="gw-face" aria-hidden="true">🤖</div>
+          <div class="gw-speech"><b>Gitto</b><p id="gw-text"></p><div id="gw-card"></div></div></section>
+        <div class="gq-terminal" id="gx-terminal"><div class="gq-term-bar"><i></i><i></i><i></i><span>student@campus: ~/project</span></div>
+          <div class="gq-output" id="gx-output" role="log" aria-live="polite"></div>
+          <form id="gx-form" class="gq-input"><span class="gq-prompt" id="gx-prompt">$</span><input id="gx-command" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Type a command" placeholder="type a command, or help"></form></div>
+      </div>
+      <div class="gx-success panel" id="gx-success" hidden></div>
+    </div>`)
     const $ = id => app.querySelector('#' + id)
     const output = $('gx-output'), input = $('gx-command')
     const colour = text => safe(text).replace(/&lt;([gry])&gt;([\s\S]*?)&lt;\/\1&gt;/g, '<span class="gq-$1">$2</span>')
     const print = (text, kind = '') => { if (text) output.insertAdjacentHTML('beforeend', `<pre class="${kind}">${kind === 'gq-cmd' ? safe(text) : colour(text)}</pre>`); output.scrollTop = output.scrollHeight }
-    function draw(fresh = new Set(), changed = new Set()) {
-      $('gx-prompt').innerHTML = state.initialized ? `<span class="gq-branch">(${safe(state.head)}${state.merging ? '|MERGING' : ''})</span> $` : '$'
-      if ($('gx-mine')) $('gx-mine').innerHTML = graphSvg(state, fresh)
-      if ($('gx-areas')) $('gx-areas').innerHTML = stageView(state, changed)
-      if (level.type === 'lesson') for (const item of app.querySelectorAll('[data-step]')) {
-        const n = Number(item.dataset.step)
-        item.classList.toggle('is-done', n < step)
-        item.classList.toggle('is-current', n === step)
-        item.querySelector('.gx-explain').hidden = n >= step
-      }
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    function speak(text, card = '') {
+      clearInterval(typing)
+      const box = $('gw-text')
+      $('gw-card').innerHTML = card
+      if (reduced) { box.textContent = text; return }
+      let shown = 0
+      box.textContent = ''
+      typing = setInterval(() => { shown += 2; box.textContent = text.slice(0, shown); if (shown >= text.length) clearInterval(typing) }, 18)
+    }
+    const commandCard = (label, command) => `<div class="gw-next"><span>${label}</span><code>${safe(command)}</code><button type="button" class="primary" data-use="${safe(command)}">Use</button></div>`
+    function drawQuest() {
+      $('gw-quest').innerHTML = level.type === 'lesson'
+        ? `<p class="gw-quest-title">Quest</p><ol>${level.steps.map((item, n) => `<li class="${n < step ? 'is-done' : n === step ? 'is-current' : ''}"><span>${n < step ? '✓' : n + 1}</span><code>${safe(item.try)}</code></li>`).join('')}</ol>`
+        : `<p class="gw-quest-title">🎯 Mission</p><p>${safe(level.story)}</p>${level.requireClean ? '<p class="gw-small">Finish with a clean working tree.</p>' : ''}
+          <div class="gw-quest-actions"><button type="button" id="gx-hint">💡 Solution</button><button type="button" id="gx-reset">↺ Restart</button></div>
+          <ol class="gx-solution" id="gx-solution" hidden>${level.solution.map(line => `<li><code>${safe(line)}</code></li>`).join('')}</ol>`
+      $('gx-hint')?.addEventListener('click', () => { $('gx-solution').hidden = !$('gx-solution').hidden })
+      $('gx-reset')?.addEventListener('click', reset)
+    }
+    const statusOf = s => s.initialized ? { ...new Git(s).status(), headTree: new Git(s).headTree() } : null
+    const paint = (prev, options = {}) => world?.render(state, prev, { showWorkshop, status: statusOf(state), ...options })
+    function introduce() {
+      if (level.type === 'lesson') speak(`${level.what} ${level.under}`, commandCard('Try', level.steps[0].try))
+      else speak('Look at the blueprint at the top of the screen. Change the world until it matches it. Every command you learned is allowed!')
     }
     function reset() {
       state = level.start(); step = 0; finished = false
       output.innerHTML = ''
       $('gx-success').hidden = true
-      print(level.type === 'lesson' ? 'Follow the steps: type each command (or press Use) and watch the diagram change.' : 'Make your tree match the goal tree. Type help for all commands.', 'gq-muted')
-      draw()
-      input.focus()
+      print(level.type === 'lesson' ? `The command: ${level.command}` : 'Make your world match the blueprint. Type help to see every command.', 'gq-muted')
+      drawQuest()
+      introduce()
+      paint(null, { instant: true })
+      input.focus({ preventScroll: true })
+    }
+    function react(prev, result) {
+      const text = typeof result === 'string' ? result : ''
+      const newCommits = Object.keys(state.commits).filter(id => !(id in prev.commits))
+      const newBranches = Object.keys(state.branches).filter(name => !(name in prev.branches))
+      const sound = world?.sound
+      if (/CONFLICT/.test(text)) { world?.shake(); world?.say('Conflict! ⚔️', 'bad'); sound?.play('conflict'); return }
+      if (/rejected/.test(text)) { world?.shake(); world?.say('Push rejected!', 'bad'); sound?.play('error'); return }
+      if (/^(fatal|error)|not a git command|command not found/m.test(text)) { world?.say('Hmm, that did not work', 'bad'); sound?.play('error'); return }
+      if (!prev.initialized && state.initialized) { world?.say('Repository ready! 🎉'); sound?.play('commit'); return }
+      if (state.remote.branches.main !== prev.remote.branches.main && state.remote.branches.main === state.branches.main) { world?.fly(true); world?.say('Pushed to GitHub ☁️'); sound?.play('push'); return }
+      if (prev.remote.branches.main && state.branches[state.head] !== prev.branches[prev.head] && new Git(state).contains(prev.remote.branches.main, state.branches[state.head]) && !new Git(prev).contains(prev.remote.branches.main, prev.branches[prev.head])) {
+        world?.fly(false); world?.say('Pulled from GitHub ⬇️'); sound?.play('pull'); return }
+      if (newCommits.some(id => state.commits[id].parents.length > 1)) { world?.say('Merged! 🌉'); sound?.play('merge'); return }
+      if (newCommits.length) { world?.say('Saved! ✨'); sound?.play('commit'); return }
+      if (state.branches[state.head] !== prev.branches[prev.head] && state.head === prev.head) { world?.say('Fast-forward! ⏩'); sound?.play('merge'); return }
+      if (newBranches.length) { world?.say(`New branch: ${newBranches[0]} 🚩`); sound?.play('branch'); return }
+      if (state.head !== prev.head) { world?.say(`Switched to ${state.head}`); sound?.play('switch'); return }
+      if (JSON.stringify(state.index) !== JSON.stringify(prev.index)) { world?.say('Staged 📦'); sound?.play('stage'); return }
+      if (Object.keys(state.config).length > Object.keys(prev.config).length) { world?.say(`Hi, ${state.config.name || 'friend'}! 👋`); sound?.play('stage') }
     }
     function complete() {
       finished = true
       const first = !done.has(level.id)
       done.add(level.id)
       const nextLevel = LEVELS[index + 1]
+      world?.celebrate(); world?.sound.play('win')
       $('gx-success').hidden = false
-      $('gx-success').innerHTML = `<div class="gq-win">🎉</div><div><h3>${level.type === 'lesson' ? 'Lesson complete!' : 'Challenge solved!'}</h3><p>${first ? `+${xpOf(level)} XP · ` : ''}${nextLevel ? `Next: ${safe(nextLevel.title)}` : 'You finished Git Quest!'}</p></div>
-        ${nextLevel ? `<a class="button primary" href="/?page=git-quest&level=${nextLevel.id}">Next →</a>` : '<a class="button primary" href="/?page=git-lab&view=setup">Set up real Git →</a>'}`
+      $('gx-success').innerHTML = `<div class="gq-win">🏆</div><div><h3>${level.type === 'lesson' ? 'Lesson complete!' : 'Challenge solved!'}</h3><p>${first ? `+${xpOf(level)} XP · ` : ''}${nextLevel ? `Next: ${safe(nextLevel.title)}` : 'You finished Git Quest!'}</p></div>
+        ${nextLevel ? `<a class="button primary" href="/?page=git-quest&level=${nextLevel.id}">Next level →</a>` : '<a class="button primary" href="/?page=git-lab&view=setup">Set up real Git →</a>'}`
       $('gx-success').scrollIntoView({ behavior: 'smooth', block: 'nearest' })
       if (first) api('git-lab/level', 'PUT', { level: level.id }).catch(() => notify('Progress could not be saved. Check your connection.'))
     }
     function execute(line) {
-      const before = new Set(Object.keys(state.commits))
-      const snapshot = JSON.stringify([state.files, state.index])
+      const prev = JSON.parse(JSON.stringify(state))
+      world?.sound.play('type')
       print((state.initialized ? `(${state.head}) $ ` : '$ ') + line, 'gq-cmd')
       const result = run(state, line)
       if (result?.clear) output.innerHTML = ''
       else print(result)
-      const fresh = new Set(Object.keys(state.commits).filter(id => !before.has(id)))
-      const changed = new Set(snapshot === JSON.stringify([state.files, state.index]) ? [] : Object.keys(state.files))
+      $('gx-prompt').innerHTML = state.initialized ? `<span class="gq-branch">(${safe(state.head)}${state.merging ? '|MERGING' : ''})</span> $` : '$'
+      react(prev, result)
       if (level.type === 'lesson' && step < level.steps.length) {
-        if (level.steps[step].check(state, line)) { print('✓ ' + level.steps[step].explain, 'gq-good'); step++ }
-        else if (!result?.clear) print(`Tip: this lesson's next step is: ${level.steps[step].try}`, 'gq-muted')
+        if (level.steps[step].check(state, line)) {
+          const explained = level.steps[step].explain
+          step++
+          speak(explained, step < level.steps.length ? commandCard('Next', level.steps[step].try) : '')
+          drawQuest()
+        } else if (!result?.clear) speak(`Not quite. For this step, try the command below.`, commandCard('Try', level.steps[step].try))
       }
-      draw(fresh, changed)
-      if (!finished && levelDone(level, state, step)) complete()
+      paint(prev)
+      if (!finished && levelDone(level, state, step)) setTimeout(complete, 700)
     }
     $('gx-form').addEventListener('submit', event => {
       event.preventDefault()
@@ -722,11 +757,18 @@ export async function gitLab({ app, params, page, show, api, safe, notify, sessi
       if (event.key === 'ArrowUp' && historyIndex > 0) { input.value = history[--historyIndex]; event.preventDefault() }
       if (event.key === 'ArrowDown') { historyIndex = Math.min(history.length, historyIndex + 1); input.value = history[historyIndex] || '' }
     })
-    app.querySelector('.gx-side').addEventListener('click', event => { const use = event.target.closest('[data-use]'); if (use) { input.value = use.dataset.use; input.focus() } })
-    $('gx-hint')?.addEventListener('click', () => { $('gx-solution').hidden = !$('gx-solution').hidden })
-    $('gx-reset')?.addEventListener('click', reset)
+    app.querySelector('.gw').addEventListener('click', event => { const use = event.target.closest('[data-use]'); if (use) { input.value = use.dataset.use; input.focus() } })
     $('gx-terminal').addEventListener('click', () => input.focus())
     reset()
+    import('/git-world.js').then(({ createWorld }) => createWorld($('gw-canvas'))).then(created => {
+      world = created
+      $('gw-loading').remove()
+      $('gw-sound').textContent = world.sound.muted ? '🔇' : '🔊'
+      $('gw-sound').addEventListener('click', () => { $('gw-sound').textContent = world.sound.toggle() ? '🔇' : '🔊' })
+      if (target) world.blueprint(target)
+      paint(null, { instant: true })
+    }).catch(() => { $('gw-loading').textContent = 'The game view could not load. You can still play in the terminal.' })
+    addEventListener('pagehide', () => world?.destroy(), { once: true })
   }
 
   // Optional real setup: personalised commands, copy buttons, and verification against GitHub's public data.
