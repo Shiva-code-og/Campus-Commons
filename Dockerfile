@@ -3,6 +3,7 @@ WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/*.js frontend/*.mjs frontend/index.html frontend/styles.css ./
+COPY frontend/gitcraft ./gitcraft
 RUN npm run build
 
 FROM node:24.11.1-bookworm-slim AS runtime

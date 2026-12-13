@@ -618,6 +618,8 @@ export async function gitLab({ app, params, page, show, api, safe, notify, sessi
       <div><span class="gl-step">3</span><b>Challenge</b><span>Get a goal tree, then use what you learned until your tree matches.</span></div></div>
       <div class="gl-progress"><div><b class="gl-xp">${xp}</b> XP · ${done.size}/${LEVELS.length} levels</div><progress max="${LEVELS.length}" value="${done.size}"></progress>
         ${next ? `<a class="button primary" href="/?page=git-quest&level=${next.id}">${done.size ? 'Continue' : 'Start Git Quest'} →</a>` : '<span class="badge">🏆 Git Quest complete</span>'}</div></section>
+    <a class="panel gc-promo" href="/?page=gitcraft"><span class="gc-promo-badge">New · Preview</span><b>GitCraft 3D</b>
+      <span class="muted">Walk around a voxel lab and learn Git with machines and circuits. Needs a laptop or desktop.</span><span class="button primary">Enter GitCraft →</span></a>
     <div class="gl-worlds">${WORLDS.map((world, index) => {
       const finished = world.levels.filter(level => done.has(level.id)).length
       return `<article class="panel gl-world${finished === world.levels.length ? ' is-done' : ''}"><header><span class="gl-emoji" aria-hidden="true">${world.emoji}</span>
