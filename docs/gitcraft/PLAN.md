@@ -1,6 +1,6 @@
 # GitCraft 3D: Phase 0 audit and integration plan
 
-Status: **Phases 1 and 2 built** (sections 9 and 10). Next: Phase 3, the in-game terminal and server-checked progress.
+Status: **Complete game playable**: all 21 Git Quest levels in 3D (section 11). Open: server-checked progress, extra rooms and props.
 
 GitCraft is a 3D voxel lab that teaches Git, built inside Campus Commons Git Lab. This plan checks the brief against the real codebase, the machine and the free hosting. It changes the brief wherever the brief would not work here.
 
@@ -260,3 +260,35 @@ Measured in Chrome at 1600×1000:
 | Steady frame rate | 60 FPS on the RTX (High) and 60 FPS on the Intel UHD (Low). Code is 204 KB compressed. |
 
 The game explains that the circuits are only a picture: the lever stands for pressing Enter.
+
+## 11. The complete game (all 21 levels)
+
+**What changed after the first playtest:**
+- **The RUN lever is now fixed to the platform.** A wire placed over the floor lever used to replace it, so a connected circuit could never fire.
+- **Read-only commands are explained.** `git config --global user.name` with no value only asks Git for the name, and the game used to stay silent. Gitto now explains it.
+
+**How a level plays:**
+- Every Git Quest level runs in the lab, in the same order with the same steps, goal trees and XP.
+- The hotbar is generated from the commands the current step needs. Value blocks come pre-filled with the suggested text, and E edits them.
+- **T** opens a terminal with history and Git's coloured output.
+- Commands from the RUN lever and from the terminal both go through the same `run()` as Git Quest.
+
+**What the room shows of Git's state:**
+- **Your folder:** one block per file, coloured untracked, modified, staged, saved or conflict. Conflicted files shake.
+- **Staging area:** the pad in front of the repository core holds copies of staged files. They fly there on `git add` and fly into the new commit on `git commit`.
+- **History wall:** commits with parent links, branch flags, HEAD and `origin/main`.
+- **Challenges:** the goal tree appears as cyan wireframe frames.
+- **Git station:** its screen shows the name, email, branch, HEAD, and staged and changed counts. The repository core lights up after `git init`.
+
+**Moving between levels:**
+- There's a level menu (the ☰ Levels button or the door), a completion card with "Next level", and an XP counter.
+- Progress saves through the existing `PUT /api/git-lab/level`, so Git Quest and GitCraft share XP.
+
+**Tests:**
+
+| Test | Result |
+|---|---|
+| `gitcraft-circuit.test.mjs`, including "every command in every level can be built from its own blocks" and "a challenge solved through platform-read commands matches its goal" | 10/10 pass |
+| Browser playthrough (`gc-full.mjs`): level 1 with blocks, circuit and lever (reproducing the playtest bug, then the fix); levels 2–21 through the terminal; all 21 saved to the API; 1350 XP shown; level menu ticks; no console errors | All pass |
+| Backend suite | 40 pass, 1 skipped (Redis) |
+| Frame rate | 60 FPS on the RTX (High) and 60 FPS on the Intel UHD (Low) |

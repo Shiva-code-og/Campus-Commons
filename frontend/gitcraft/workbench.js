@@ -1,30 +1,30 @@
-// The command platform and the circuit floor in front of the Identity Station.
+// The command platform, its RUN lever and the circuit floor in front of the Git station.
 // Rules live in circuit.js; this file draws them and turns aiming and clicks into edits.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { Circuit, ITEMS, readCommand, DIRS } from './circuit.js'
+import { Circuit, readCommand } from './circuit.js'
 import { panel } from './textures.js'
 
-const STYLE = {
-  git: ['#4a2a10', '#ff8a1a', '#ffd9a8'], sub: ['#3a2412', '#c46a1c', '#ffe6c8'], flag: ['#3a2412', '#c46a1c', '#ffe6c8'],
-  key: ['#0f2836', '#0094c2', '#bdf3ff'], value: ['#123020', '#2fa864', '#c8f7da'], locked: ['#2a2f3b', '#464c5a', '#9aa3b2'],
+export const STYLE = {
+  git: ['#4a2a10', '#ff8a1a', '#ffd9a8'], sub: ['#3a2412', '#c46a1c', '#ffe6c8'], flag: ['#2c1838', '#a46ad8', '#ecd8ff'],
+  key: ['#0f2836', '#0094c2', '#bdf3ff'], value: ['#123020', '#2fa864', '#c8f7da'], file: ['#10263a', '#4f8fd8', '#d6e8ff'],
+  word: ['#2a2f3b', '#9aa3b2', '#f0f3f8'], wire: ['#3a1210', '#ff3b30', '#ffc3bd'],
 }
 
 const labelCache = new Map()
-function labelTexture(kind, text) {
+export function labelTexture(kind, text) {
   const id = kind + '|' + text
   if (labelCache.has(id)) return labelCache.get(id)
-  const [bg, border, ink] = STYLE[kind] || STYLE.locked
+  const [bg, border, ink] = STYLE[kind] || STYLE.word
   const texture = panel(256, 256, (ctx, w, h) => {
     ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h)
-    // Pixel bevel: light top-left, dark bottom-right, then the coloured frame.
     ctx.fillStyle = '#ffffff22'; ctx.fillRect(0, 0, w, 12); ctx.fillRect(0, 0, 12, h)
     ctx.fillStyle = '#00000044'; ctx.fillRect(0, h - 12, w, 12); ctx.fillRect(w - 12, 0, 12, h)
     ctx.strokeStyle = border; ctx.lineWidth = 14; ctx.strokeRect(22, 22, w - 44, h - 44)
     ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     let size = 64
     ctx.font = `700 ${size}px ui-monospace, Consolas, monospace`
-    while (ctx.measureText(text).width > w - 70 && size > 22) { size -= 4; ctx.font = `700 ${size}px ui-monospace, Consolas, monospace` }
+    while (ctx.measureText(text).width > w - 70 && size > 20) { size -= 4; ctx.font = `700 ${size}px ui-monospace, Consolas, monospace` }
     ctx.fillText(text, w / 2, h / 2 + 4)
   })
   texture.magFilter = THREE.LinearFilter
@@ -32,41 +32,56 @@ function labelTexture(kind, text) {
   return texture
 }
 
-function blockMesh(item, value) {
-  const text = item.id === 'value' ? (value ? `"${value}"` : '" "') : item.label
-  const map = labelTexture(item.kind, text)
-  const material = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .32, roughness: .55 })
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(.8, .8, .8), material)
+export function labelledBox(kind, text, size = .8, glow = .32) {
+  const map = labelTexture(kind, text)
+  const material = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: glow, roughness: .55 })
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), material)
   mesh.castShadow = true
   return mesh
 }
 
-export function createWorkbench(scene, mat, colliders, { onCommand, onEdit, onToast }) {
-  // ----- Layout (world metres) -----
+export function createWorkbench(scene, mat, colliders, { onCommand, onEdit, onToast, onConnect }) {
   const SLOTS = 6, platform = { x: 5, z: -1.25, height: .45 }
   const slotX = index => platform.x - (SLOTS - 1) / 2 + index
   const grid = { x0: 3, z0: -5.3, width: 6, height: 4 }
   const cellCenter = (i, j) => new THREE.Vector3(grid.x0 + i, 0, grid.z0 + j)
-
   const group = new THREE.Group()
   scene.add(group)
 
-  // Platform: a metal plinth with a glowing socket outline per slot and an output port at the back.
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(SLOTS + .4, platform.height, 1), mat.metal)
-  plinth.position.set(platform.x, platform.height / 2, platform.z)
+  // Platform with socket outlines and a glowing trim.
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(SLOTS + 1.4, platform.height, 1), mat.metal)
+  plinth.position.set(platform.x + .5, platform.height / 2, platform.z)
   plinth.castShadow = plinth.receiveShadow = true
   group.add(plinth)
   colliders.push(new THREE.Box3().setFromObject(plinth))
-  const trim = new THREE.Mesh(new THREE.BoxGeometry(SLOTS + .44, .06, 1.04), mat.glowOrange)
-  trim.position.set(platform.x, platform.height - .03, platform.z)
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(SLOTS + 1.44, .06, 1.04), mat.glowOrange)
+  trim.position.set(platform.x + .5, platform.height - .03, platform.z)
   group.add(trim)
   const socketTexture = panel(128, 128, (ctx, w, h) => { ctx.clearRect(0, 0, w, h); ctx.strokeStyle = '#ffaa33'; ctx.lineWidth = 8; ctx.strokeRect(10, 10, w - 20, h - 20) })
   const sockets = new THREE.InstancedMesh(new THREE.PlaneGeometry(.88, .88).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: socketTexture, transparent: true, opacity: .8, depthWrite: false, toneMapped: false }), SLOTS)
   const m = new THREE.Matrix4()
   for (let s = 0; s < SLOTS; s++) { m.makeTranslation(slotX(s), platform.height + .005, platform.z); sockets.setMatrixAt(s, m) }
-  sockets.userData.kind = 'socket'
   group.add(sockets)
+
+  // The RUN lever: fixed to the platform, so it can't be lost. Pulling it sends the command.
+  const leverAt = new THREE.Vector3(platform.x + 3.45, platform.height, platform.z)
+  const lever = new THREE.Group(); lever.position.copy(leverAt)
+  const leverBase = new THREE.Mesh(new THREE.BoxGeometry(.55, .2, .55), mat.metal); leverBase.position.y = .1; leverBase.castShadow = true
+  const leverPivot = new THREE.Group(); leverPivot.position.y = .2
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(.09, .62, .09), mat.woodDark); handle.position.y = .31; handle.castShadow = true
+  const knobOff = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff3b30, emissiveIntensity: 2.5 })
+  const knobOn = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x39e875, emissiveIntensity: 4 })
+  const knob = new THREE.Mesh(new THREE.BoxGeometry(.17, .17, .17), knobOff); knob.position.y = .64
+  leverPivot.add(handle, knob)
+  leverPivot.rotation.x = .6
+  const runSign = new THREE.Mesh(new THREE.PlaneGeometry(.52, .2), new THREE.MeshBasicMaterial({ map: panel(256, 96, (ctx, w, h) => {
+    ctx.fillStyle = '#1a0f05'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#ffaa33'; ctx.font = '800 62px Manrope, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('RUN', w / 2, h / 2 + 3)
+  }), toneMapped: false }))
+  runSign.position.set(0, .1, .28)
+  lever.add(leverBase, leverPivot, runSign)
+  lever.traverse(o => { o.userData = { kind: 'lever' } })
+  group.add(lever)
 
   // Hologram above the platform: the command as Git will read it.
   const holoCanvas = document.createElement('canvas'); holoCanvas.width = 1024; holoCanvas.height = 192
@@ -75,7 +90,7 @@ export function createWorkbench(scene, mat, colliders, { onCommand, onEdit, onTo
   holo.position.set(platform.x, 2.75, platform.z - .3)
   group.add(holo)
 
-  // Circuit floor: faint tiles show where pieces can go.
+  // Circuit floor tiles.
   const tileTexture = panel(128, 128, (ctx, w, h) => { ctx.fillStyle = '#1a1d24'; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = '#ff8a1a55'; ctx.lineWidth = 4; ctx.strokeRect(4, 4, w - 8, h - 8) })
   const tiles = new THREE.InstancedMesh(new THREE.PlaneGeometry(.96, .96).rotateX(-Math.PI / 2),
     new THREE.MeshStandardMaterial({ map: tileTexture, roughness: .5, metalness: .4 }), grid.width * grid.height)
@@ -83,76 +98,51 @@ export function createWorkbench(scene, mat, colliders, { onCommand, onEdit, onTo
     const c = cellCenter(i, j); m.makeTranslation(c.x, .012, c.z); tiles.setMatrixAt(j * grid.width + i, m)
   }
   tiles.receiveShadow = true
-  tiles.userData.kind = 'cell'
   group.add(tiles)
 
-  // ----- Circuit state -----
+  // Circuit: the platform's output, two wires, a one-cell gap, then the station's input.
   const circuit = new Circuit(grid.width, grid.height)
   circuit.set(2, 3, { type: 'source', fixed: true })
   circuit.set(3, 0, { type: 'target', fixed: true })
-  circuit.set(2, 2, { type: 'switch', on: false })
+  circuit.set(2, 2, { type: 'wire' })
   circuit.set(3, 1, { type: 'wire' })
-  const slots = Array(SLOTS).fill(null)
+  let slots = Array(SLOTS).fill(null)
+  let palette = []
 
-  // Shared materials for pieces: unpowered and powered energy, lever lights.
   const energyOff = new THREE.MeshStandardMaterial({ color: 0x1a0b08, emissive: 0xff3b30, emissiveIntensity: .35, roughness: .5 })
-  const energyOn = new THREE.MeshStandardMaterial({ color: 0x1a0b08, emissive: 0xff6a2a, emissiveIntensity: 4 })
-  const green = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x39e875, emissiveIntensity: 4 })
-  const red = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff3b30, emissiveIntensity: 2.5 })
+  const energyOn = new THREE.MeshStandardMaterial({ color: 0x1a0b08, emissive: 0xff6a2a, emissiveIntensity: 3.5 })
   const portBlue = new THREE.MeshStandardMaterial({ color: 0x06121a, emissive: 0x00c8ff, emissiveIntensity: 2.2 })
+  const portLive = new THREE.MeshStandardMaterial({ color: 0x06121a, emissive: 0x39e875, emissiveIntensity: 3.5 })
   const pieceMeshes = new Map()
-  const armArm = new THREE.BoxGeometry(.13, .05, .5).translate(0, .035, -.25)
+  const arm = new THREE.BoxGeometry(.13, .05, .5).translate(0, .035, -.25)
 
-  function pieceMesh(i, j, piece, powered) {
+  function pieceMesh(i, j, piece, powered, live) {
     const g = new THREE.Group()
-    const at = cellCenter(i, j)
-    g.position.copy(at)
-    const energy = powered ? energyOn : energyOff
-    const links = circuit.links(i, j)
-    const parts = []
-    if (piece.type === 'wire' || piece.type === 'switch' || piece.type === 'source' || piece.type === 'target') {
-      // One arm per link: the wire bends to meet its neighbours (straight, corner, T, cross).
-      for (const name of links) {
-        const angle = { n: 0, e: -Math.PI / 2, s: Math.PI, w: Math.PI / 2 }[name]
-        parts.push(armArm.clone().rotateY(angle))
-      }
-      parts.push(new THREE.BoxGeometry(.22, .07, .22).translate(0, .035, 0))
-      g.add(new THREE.Mesh(mergeGeometries(parts), energy))
-    }
-    if (piece.type === 'switch') {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(.46, .14, .46), mat.metal); base.position.y = .07; base.castShadow = true
-      const pivot = new THREE.Group(); pivot.position.y = .14; pivot.rotation.x = piece.on ? -.65 : .65
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(.07, .46, .07), mat.woodDark); handle.position.y = .23; handle.castShadow = true
-      const knob = new THREE.Mesh(new THREE.BoxGeometry(.13, .13, .13), piece.on ? green : red); knob.position.y = .47
-      pivot.add(handle, knob)
-      g.add(base, pivot)
-    }
-    if (piece.type === 'source') {
-      const port = new THREE.Mesh(new THREE.BoxGeometry(.42, .3, .3), energy); port.position.set(0, .15, .35)
-      g.add(port)
-    }
-    if (piece.type === 'target') {
-      const port = new THREE.Mesh(new THREE.BoxGeometry(.55, .4, .45), portBlue); port.position.set(0, .2, -.2)
-      port.castShadow = true
-      g.add(port)
-    }
+    g.position.copy(cellCenter(i, j))
+    const parts = circuit.links(i, j).map(name => arm.clone().rotateY({ n: 0, e: -Math.PI / 2, s: Math.PI, w: Math.PI / 2 }[name]))
+    parts.push(new THREE.BoxGeometry(.22, .07, .22).translate(0, .035, 0))
+    g.add(new THREE.Mesh(mergeGeometries(parts), powered ? energyOn : energyOff))
+    if (piece.type === 'source') { const port = new THREE.Mesh(new THREE.BoxGeometry(.42, .3, .3), powered ? energyOn : energyOff); port.position.set(0, .15, .35); g.add(port) }
+    if (piece.type === 'target') { const port = new THREE.Mesh(new THREE.BoxGeometry(.55, .4, .45), live ? portLive : portBlue); port.position.set(0, .2, -.2); port.castShadow = true; g.add(port) }
     g.traverse(o => { o.userData = { kind: 'cell', i, j } })
     return g
   }
 
-  let armed = false, poweredCells = new Set()
+  let wasConnected = false
   function redrawCircuit() {
     const command = readCommand(slots)
-    armed = command.ok
-    poweredCells = circuit.power(armed).powered
-    for (const g of pieceMeshes.values()) { group.remove(g); g.traverse(o => { if (o.isMesh && o.geometry !== armArm) o.geometry.dispose() }) }
+    const powered = circuit.power(true).powered
+    const live = circuit.connected()
+    for (const g of pieceMeshes.values()) { group.remove(g); g.traverse(o => { if (o.isMesh) o.geometry.dispose() }) }
     pieceMeshes.clear()
     for (const [k, piece] of circuit.cells) {
       const [i, j] = k.split(',').map(Number)
-      const g = pieceMesh(i, j, piece, poweredCells.has(k))
+      const g = pieceMesh(i, j, piece, powered.has(k), live)
       group.add(g); pieceMeshes.set(k, g)
     }
-    drawHologram(command)
+    if (live && !wasConnected) onConnect?.()
+    wasConnected = live
+    drawHologram(command, live)
   }
 
   const blockMeshes = Array(SLOTS).fill(null)
@@ -161,27 +151,28 @@ export function createWorkbench(scene, mat, colliders, { onCommand, onEdit, onTo
     blockMeshes[index] = null
     const slot = slots[index]
     if (!slot) return
-    const mesh = blockMesh(ITEMS.find(item => item.id === slot.item), slot.value)
+    const mesh = labelledBox(slot.kind, slot.id === 'value' ? `"${slot.value || ' '}"` : slot.label)
     mesh.position.set(slotX(index), platform.height + .4, platform.z)
     mesh.userData = { kind: 'socket', index }
     group.add(mesh)
     blockMeshes[index] = mesh
   }
 
-  function drawHologram(command) {
+  function drawHologram(command, live) {
     const ctx = holoCanvas.getContext('2d'), w = holoCanvas.width, h = holoCanvas.height
     ctx.clearRect(0, 0, w, h)
     ctx.fillStyle = 'rgba(0, 30, 50, .55)'; ctx.fillRect(0, 0, w, h)
     ctx.strokeStyle = command.ok ? '#00c8ff' : '#ffaa33'; ctx.lineWidth = 6; ctx.strokeRect(3, 3, w - 6, h - 6)
-    ctx.font = '700 46px ui-monospace, Consolas, monospace'; ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#7fe3ff'; ctx.fillText('$', 28, 64)
+    ctx.textBaseline = 'middle'
     let size = 46
+    ctx.font = `700 ${size}px ui-monospace, Consolas, monospace`
     const text = command.text || 'place blocks below…'
     while (ctx.measureText(text).width > w - 100 && size > 20) { size -= 2; ctx.font = `700 ${size}px ui-monospace, Consolas, monospace` }
+    ctx.fillStyle = '#7fe3ff'; ctx.fillText('$', 28, 64)
     ctx.fillStyle = command.text ? '#ffffff' : '#ffffff66'; ctx.fillText(text, 72, 64)
     ctx.font = '600 30px Inter, system-ui, sans-serif'
-    ctx.fillStyle = command.ok ? '#39e875' : '#ffcf8a'
-    ctx.fillText(command.ok ? '✓ Ready to send. Wire the circuit and pull the lever.' : command.error, 28, 146)
+    const status = !command.ok ? ['#ffcf8a', command.error] : !live ? ['#ffcf8a', 'Ready. But the circuit has a gap: place a wire (last hotbar slot).'] : ['#39e875', '✓ Ready. Pull the RUN lever (E) to send it to Git.']
+    ctx.fillStyle = status[0]; ctx.fillText(status[1], 28, 146)
     holoTexture.needsUpdate = true
   }
 
@@ -196,11 +187,10 @@ export function createWorkbench(scene, mat, colliders, { onCommand, onEdit, onTo
   function aim(camera, playerPosition) {
     if (pinned) { target = pinned; highlight.visible = false; return describe(target) }
     raycaster.setFromCamera({ x: 0, y: 0 }, camera)
-    const candidates = [sockets, tiles, ...blockMeshes.filter(Boolean), ...pieceMeshes.values()]
-    const hits = raycaster.intersectObjects(candidates, true)
+    const hits = raycaster.intersectObjects([sockets, tiles, lever, ...blockMeshes.filter(Boolean), ...pieceMeshes.values()], true)
     target = null
     for (const hit of hits) {
-      if (hit.point.distanceTo(playerPosition) > 4.6) break
+      if (hit.point.distanceTo(playerPosition) > 4.8) break
       const data = hit.object.userData
       if (hit.object === sockets) target = { kind: 'socket', index: hit.instanceId }
       else if (hit.object === tiles) target = { kind: 'cell', i: hit.instanceId % grid.width, j: Math.floor(hit.instanceId / grid.width) }
@@ -209,48 +199,41 @@ export function createWorkbench(scene, mat, colliders, { onCommand, onEdit, onTo
     }
     if (!target) { highlight.visible = false; return null }
     highlight.visible = true
-    if (target.kind === 'socket') {
-      highlight.position.set(slotX(target.index), platform.height + .42, platform.z)
-      highlight.scale.set(.86, .86, .86)
-    } else {
-      const c = cellCenter(target.i, target.j)
-      const piece = circuit.get(target.i, target.j)
-      highlight.position.set(c.x, piece?.type === 'switch' ? .3 : .06, c.z)
-      highlight.scale.set(.98, piece?.type === 'switch' ? .6 : .1, .98)
-    }
+    if (target.kind === 'socket') { highlight.position.set(slotX(target.index), platform.height + .42, platform.z); highlight.scale.set(.86, .86, .86) }
+    else if (target.kind === 'lever') { highlight.position.set(leverAt.x, leverAt.y + .4, leverAt.z); highlight.scale.set(.6, .85, .6) }
+    else { const c = cellCenter(target.i, target.j); highlight.position.set(c.x, .06, c.z); highlight.scale.set(.98, .1, .98) }
     return describe(target)
   }
 
-  // What E would do with the current target, for the on-screen prompt.
   function describe(t) {
     if (!t) return null
-    if (t.kind === 'socket' && slots[t.index]?.item === 'value') return 'Type the value'
-    if (t.kind === 'cell' && circuit.get(t.i, t.j)?.type === 'switch') return 'Pull the lever'
+    if (t.kind === 'lever') return 'Pull the RUN lever'
+    if (t.kind === 'socket' && slots[t.index]?.id === 'value') return 'Type the value'
     return null
   }
 
   // ----- Edits -----
   function place(itemId) {
     if (!target) return false
-    const item = ITEMS.find(entry => entry.id === itemId)
-    if (item.kind === 'locked') { onToast('The --list block unlocks in the next mission.'); return false }
+    const item = palette.find(entry => entry.id === itemId)
+    if (!item || target.kind === 'lever') return false
     if (target.kind === 'socket') {
-      if (!item.token) { onToast('Wires and levers go on the circuit floor, not on the platform.'); return false }
-      slots[target.index] = { item: item.id, value: '' }
+      if (item.id === 'wire') { onToast('Wires go on the circuit floor, not on the platform.'); return false }
+      slots[target.index] = { ...item }
       redrawSlot(target.index)
       redrawCircuit()
-      if (item.id === 'value') onEdit(target.index, '')
+      if (item.id === 'value' && !item.value) onEdit(target.index, '')
       return true
     }
-    if (item.token) { onToast('Command blocks go on the platform sockets.'); return false }
+    if (item.id !== 'wire') { onToast('Command blocks go on the platform sockets.'); return false }
     const existing = circuit.get(target.i, target.j)
-    if (existing?.fixed) { onToast(existing.type === 'source' ? 'This is the platform\'s output port.' : 'This is the Identity Station\'s input port.'); return false }
-    circuit.set(target.i, target.j, item.id === 'switch' ? { type: 'switch', on: false } : { type: 'wire' })
+    if (existing?.fixed) { onToast(existing.type === 'source' ? 'This is the platform\'s output port.' : 'This is the station\'s input port.'); return false }
+    circuit.set(target.i, target.j, { type: 'wire' })
     redrawCircuit()
     return true
   }
   function remove() {
-    if (!target) return false
+    if (!target || target.kind === 'lever') return false
     if (target.kind === 'socket') {
       if (!slots[target.index]) return false
       slots[target.index] = null; redrawSlot(target.index); redrawCircuit(); return true
@@ -261,42 +244,37 @@ export function createWorkbench(scene, mat, colliders, { onCommand, onEdit, onTo
     return removed
   }
   function setValue(index, value) {
-    if (slots[index]?.item !== 'value') return
+    if (slots[index]?.id !== 'value') return
     slots[index].value = String(value).replace(/"/g, '').slice(0, 60)
     redrawSlot(index); redrawCircuit()
   }
 
-  // Using the lever: the command runs only if it is complete AND the circuit reaches the station.
-  let pulse = null
-  function use() {
-    if (!target) return false
-    if (target.kind === 'socket' && slots[target.index]?.item === 'value') { onEdit(target.index, slots[target.index].value); return true }
-    const piece = target.kind === 'cell' && circuit.get(target.i, target.j)
-    if (piece?.type !== 'switch') return false
+  // Pulling the lever: the command runs only if it is complete AND the circuit reaches the station.
+  let pulse = null, leverOn = 0
+  function pull() {
     if (pulse) return true
-    const { i, j } = target
-    circuit.toggle(i, j)
+    leverOn = 1.2
     const command = readCommand(slots)
-    if (!piece.on) { redrawCircuit(); return true }
-    const route = circuit.route(command.ok)
-    redrawCircuit()
-    if (!command.ok) { onCommand({ ok: false, reason: 'command', message: command.error }); resetLever(i, j); return true }
-    if (!route) { onCommand({ ok: false, reason: 'circuit', message: 'The power stops at a gap. Every wire from the platform to the station has to connect.' }); resetLever(i, j); return true }
-    startPulse(route, () => { onCommand({ ok: true, text: command.text }); resetLever(i, j) })
+    if (!command.ok) { onCommand({ ok: false, reason: 'command', message: command.error }); return true }
+    const route = circuit.route(true)
+    if (!route) { onCommand({ ok: false, reason: 'circuit', message: 'The power stops at a gap. Fill it with a wire so the platform connects to the station.' }); return true }
+    startPulse(route, () => onCommand({ ok: true, text: command.text }))
     return true
   }
-  function resetLever(i, j) {
-    setTimeout(() => { const lever = circuit.get(i, j); if (lever?.type === 'switch' && lever.on) { lever.on = false; redrawCircuit() } }, 1200)
+  function use() {
+    if (!target) return false
+    if (target.kind === 'lever') return pull()
+    if (target.kind === 'socket' && slots[target.index]?.id === 'value') { onEdit(target.index, slots[target.index].value); return true }
+    return false
   }
 
   const pulseMesh = new THREE.Mesh(new THREE.BoxGeometry(.24, .16, .24), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffd08a, emissiveIntensity: 8 }))
-  const pulseLight = new THREE.PointLight(0xffa552, 3, 3, 2)
-  pulseMesh.add(pulseLight)
+  pulseMesh.add(new THREE.PointLight(0xffa552, 3, 3, 2))
   pulseMesh.visible = false
   scene.add(pulseMesh)
   function startPulse(route, done) {
-    const points = route.map(([i, j]) => cellCenter(i, j).setY(.12))
-    pulse = { curve: new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0), t: 0, duration: .35 * points.length, done }
+    const points = [new THREE.Vector3(slotX(2.5), .5, platform.z), ...route.map(([i, j]) => cellCenter(i, j).setY(.12))]
+    pulse = { curve: new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0), t: 0, duration: .2 * points.length, done }
     pulseMesh.visible = true
   }
 
@@ -307,16 +285,27 @@ export function createWorkbench(scene, mat, colliders, { onCommand, onEdit, onTo
       pulseMesh.rotation.y += dt * 6
       if (pulse.t >= 1) { const done = pulse.done; pulse = null; pulseMesh.visible = false; done() }
     }
+    leverOn = Math.max(0, leverOn - dt)
+    const on = leverOn > 0 || pulse
+    leverPivot.rotation.x += ((on ? -.6 : .6) - leverPivot.rotation.x) * Math.min(1, dt * 14)
+    knob.material = on ? knobOn : knobOff
     holo.material.opacity = .85 + Math.sin(performance.now() / 300) * .08
+  }
+
+  // A new level: a new set of blocks and an empty platform. The player's wiring stays.
+  function setPalette(items) {
+    palette = items
+    slots = Array(SLOTS).fill(null)
+    for (let i = 0; i < SLOTS; i++) redrawSlot(i)
+    redrawCircuit()
   }
 
   redrawCircuit()
   return {
-    aim, place, remove, use, setValue, update, describe,
+    aim, place, remove, use, pull, setValue, update, describe, setPalette,
+    get slots() { return slots }, get palette() { return palette }, circuit,
     get target() { return target },
-    // Test hook: aim at a socket or cell without a mouse. Pass null to go back to normal aiming.
     pin(t) { pinned = t; target = t },
-    get slots() { return slots }, circuit,
-    stationInput: cellCenter(3, 0),
+    leverAt, platformAt: new THREE.Vector3(platform.x, 0, platform.z),
   }
 }

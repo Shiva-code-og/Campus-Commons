@@ -199,19 +199,22 @@ export const fallback = {
 
 // Screens that change with the story: the identity station and the desk monitor.
 export function identityScreen() {
-  return liveScreen(512, 320, (ctx, w, h, identity = {}) => {
+  return liveScreen(512, 320, (ctx, w, h, info = {}) => {
     ctx.fillStyle = '#0b1020'; ctx.fillRect(0, 0, w, h)
     ctx.strokeStyle = '#ff8a1a'; ctx.lineWidth = 6; ctx.strokeRect(6, 6, w - 12, h - 12)
-    ctx.fillStyle = '#ffaa33'; ctx.font = '800 34px Manrope, system-ui, sans-serif'; ctx.fillText('DEVELOPER IDENTITY', 30, 58)
-    ctx.font = '500 26px ui-monospace, Consolas, monospace'
-    const row = (label, value, y) => {
-      ctx.fillStyle = '#8fa3bf'; ctx.fillText(label, 30, y)
-      ctx.fillStyle = value ? '#39e875' : '#ff6b5e'; ctx.fillText(value || 'not set', 200, y)
+    ctx.fillStyle = '#ffaa33'; ctx.font = '800 32px Manrope, system-ui, sans-serif'; ctx.fillText('GIT STATION', 28, 52)
+    ctx.font = '500 24px ui-monospace, Consolas, monospace'
+    const row = (label, value, y, good = Boolean(value)) => {
+      ctx.fillStyle = '#8fa3bf'; ctx.fillText(label, 28, y)
+      ctx.fillStyle = good ? '#39e875' : '#ff6b5e'; ctx.fillText(String(value ?? 'not set').slice(0, 20), 190, y)
     }
-    row('user.name', identity.name, 130)
-    row('user.email', identity.email, 180)
-    ctx.fillStyle = '#5c6b80'; ctx.font = '500 20px Inter, system-ui, sans-serif'
-    ctx.fillText(identity.name && identity.email ? 'Ready to sign commits.' : 'Configure with git config --global', 30, 262)
+    row('user.name', info.name, 100)
+    row('user.email', info.email, 140)
+    if (info.branch) {
+      row('branch', info.branch, 190, true)
+      row('HEAD', info.commit ? info.commit.slice(0, 7) : 'no commits', 230, Boolean(info.commit))
+      ctx.fillStyle = '#7fe3ff'; ctx.fillText(`staged ${info.staged}  ·  changed ${info.changed}`, 28, 280)
+    } else { ctx.fillStyle = '#5c6b80'; ctx.font = '500 22px Inter, system-ui, sans-serif'; ctx.fillText('No repository yet. git init creates one.', 28, 210) }
   })
 }
 

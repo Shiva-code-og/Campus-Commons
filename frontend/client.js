@@ -1026,7 +1026,7 @@ try {
     }
     else if (page === 'gitcraft') {
       const { gitcraft } = await import('/gitcraft-client.js')
-      await gitcraft({params,show,safe})
+      await gitcraft({params,show,safe,api,notify})
     }
     else if (page === 'git-lab' || page === 'git-quest') {
       const { gitLab } = await import('/git-lab-client.js')

@@ -1628,3 +1628,57 @@ button.gw-pill { width: 40px; padding: 0; justify-content: center; }
 .gc-slot.is-wire { background: #3a1210; border-color: #ff3b30; color: #ffc3bd; }
 .gc-slot.is-switch { background: #2a2010; border-color: #c9a227; color: #ffeaa0; }
 @media (max-width: 1100px) { .gc-log { display: none; } }
+/* GitCraft full game: level steps, terminal, level menu and completion. */
+.gc-objective { max-width: 340px; }
+.gc-objective > b { font: 800 1.05rem Manrope, sans-serif; color: #fff; margin-top: 4px; }
+.gc-steps { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
+.gc-steps li { display: flex; gap: 8px; align-items: flex-start; color: #e6d3bd; font-size: .8rem; }
+.gc-steps li span { width: 13px; height: 13px; flex: none; margin-top: 2px; border: 2px solid #ffd9a8; border-radius: 3px; }
+.gc-steps li code { font: 600 .78rem ui-monospace, Consolas, monospace; white-space: normal; overflow-wrap: anywhere; }
+.gc-steps li.is-current { color: #fff; }
+.gc-steps li.is-current span { border-color: #ffaa33; box-shadow: 0 0 8px #ffaa33; }
+.gc-steps li.is-done { color: #9fe8b8; text-decoration: line-through; text-decoration-color: #39e87588; }
+.gc-steps li.is-done span { background: #39e875; border-color: #39e875; }
+.gc-xp { color: #ffaa33 !important; }
+.gc-term { position: absolute; right: 14px; bottom: 14px; width: min(400px, 34%); display: grid; grid-template-rows: auto 1fr auto; border-radius: 12px;
+  overflow: hidden; background: #0a0d14ee; border: 1px solid #ffffff2a; font: .78rem ui-monospace, Consolas, monospace; }
+.gc-term header { display: flex; gap: 5px; align-items: center; padding: 6px 10px; background: #161b26; color: #8fa3bf; }
+.gc-term header span:nth-child(1) { color: #ff5f57; } .gc-term header span:nth-child(2) { color: #febc2e; } .gc-term header span:nth-child(3) { color: #28c840; }
+.gc-term header b { flex: 1; margin-left: 6px; font-weight: 500; }
+.gc-term header button { min-height: 0; padding: 1px 8px; border-radius: 5px; background: #ffffff1f !important; border: 1px solid #ffffff38 !important; color: #fff !important; font-size: .72rem; }
+.gc-term-out { max-height: 120px; overflow: auto; padding: 6px 10px; color: #dfe6f2; }
+.gc-term.is-open .gc-term-out { max-height: 260px; min-height: 160px; }
+.gc-term-out p, .gc-term-out pre { margin: 0 0 3px; white-space: pre-wrap; font: inherit; }
+.gc-term-out pre { color: #b9c3d3; }
+.gc-term-out .t-bad { color: #ff8d84; }
+.gc-term-out .t-g { color: #39e875; } .gc-term-out .t-r { color: #ff6b5e; } .gc-term-out .t-y { color: #ffcf5a; }
+.gc-term-out .t-prompt { color: #7fe3ff; } .gc-term-out .t-dim { color: #6c7a90; }
+.gc-term form { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-top: 1px solid #ffffff1a; color: #7fe3ff; }
+.gc-term input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #fff; font: inherit; }
+.gc-modal { position: absolute; inset: 0; display: grid; place-items: center; background: #05070cb3; }
+.gc-menu-card { width: min(720px, calc(100% - 40px)); max-height: calc(100% - 60px); overflow: auto; padding: 14px 18px; border-radius: 16px; background: #12151f; border: 1.5px solid #ffaa33; }
+.gc-menu-card header { display: flex; justify-content: space-between; align-items: center; }
+.gc-menu-card header b { font: 800 1.2rem Manrope, sans-serif; color: #ffaa33; }
+.gc-menu-card header button { min-height: 0; padding: 2px 10px; background: transparent !important; color: #fff !important; border-color: #ffffff38 !important; }
+.gc-menu-card h3 { margin: 12px 0 6px; font-size: .85rem; color: #ffd9a8; }
+.gc-menu-card ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gc-menu-card li button { width: 100%; display: grid; grid-template-columns: auto 1fr; gap: 0 8px; text-align: left; padding: 8px 10px; border-radius: 10px;
+  background: #1c2130 !important; border: 1px solid #ffffff1f !important; color: #fff !important; font-weight: 650; font-size: .85rem; }
+.gc-menu-card li button:hover, .gc-menu-card li button.is-current { border-color: #ffaa33 !important; background: #2a2010 !important; }
+.gc-menu-card li button small { grid-column: 2; color: #9fb0c8; font-weight: 500; }
+.gc-done-card { display: grid; gap: 10px; justify-items: center; padding: 22px 28px; border-radius: 18px; background: #12151f; border: 2px solid #39e875;
+  box-shadow: 0 0 40px #39e87555; text-align: center; }
+.gc-done-card b { font: 800 1.6rem Manrope, sans-serif; color: #39e875; }
+.gc-done-card p { margin: 0; color: #e6ecf5; }
+.gc-done-card div { display: flex; gap: 8px; }
+.gc-done-card button:not(.primary) { background: #1c2130 !important; color: #fff !important; }
+@media (max-width: 1100px) { .gc-keys { display: none; } .gc-term { width: 46%; } }
+.gc-hotbar.is-many .gc-slot { width: 46px; height: 46px; font-size: .58rem; }
+.gc-slot.is-file { background: #10263a; border-color: #4f8fd8; color: #d6e8ff; }
+.gc-slot.is-flag { background: #2c1838; border-color: #a46ad8; color: #ecd8ff; }
+.gc-slot.is-word { background: #2a2f3b; border-color: #9aa3b2; }
+/* The terminal sits top right, under the corner buttons, so it never covers the hotbar. */
+.gc-term { top: 58px; bottom: auto; width: min(400px, 32%); }
+.gc-term-out { max-height: 96px; }
+.gc-term.is-open .gc-term-out { max-height: 300px; min-height: 180px; }
+.gc-hint { display: none; }
