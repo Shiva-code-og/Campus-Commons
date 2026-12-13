@@ -26,11 +26,11 @@ test('Git Lab saves quest progress and verifies a real GitHub setup', async () =
   try {
     await call('profile', 'PUT', { name: 'Asha', college: 'VIT', branch: 'CSE', year: '2nd year' })
     assert.deepEqual((await call('git-lab')).levels, [])
-    await call('git-lab/level', 'PUT', { level: 'identity' })
-    await call('git-lab/level', 'PUT', { level: 'init' })
-    await call('git-lab/level', 'PUT', { level: 'init' })
+    await call('git-lab/level', 'PUT', { level: 'l-config' })
+    await call('git-lab/level', 'PUT', { level: 'l-init' })
+    await call('git-lab/level', 'PUT', { level: 'l-init' })
     await call('git-lab/level', 'PUT', { level: 'hack-the-planet' }, 400)
-    assert.deepEqual((await call('git-lab')).levels.sort(), ['identity', 'init'])
+    assert.deepEqual((await call('git-lab')).levels.sort(), ['l-config', 'l-init'])
 
     await call('git-lab/verify', 'POST', { username: 'not a name!' }, 400)
     const missingRepo = await call('git-lab/verify', 'POST', { username: 'nobody' })

@@ -307,7 +307,7 @@ const HELP = `Commands you can use:
 Shell: ls, cat <file>, touch <file>, echo "text" > <file>, echo "more" >> <file>, rm <file>, clear`
 
 // ---------------------------------------------------------------------------------------------------------------
-// Levels: a story, a goal, hints, and a check against the simulated repository.
+// Worlds and levels. Lessons teach one command at a time with guided steps; challenges show a goal tree to build.
 // ---------------------------------------------------------------------------------------------------------------
 function seeded(build) {
   const state = freshRepo()
@@ -319,202 +319,418 @@ function seeded(build) {
   build?.(state, git, at)
   return state
 }
-const LEVELS = [
-  { id: 'identity', title: 'Who are you?', xp: 50,
-    story: 'Every commit records who made it. Before anything else, tell Git your name and email: use the same email as your GitHub account.',
-    goal: 'Set user.name and user.email', hints: ['git config --global user.name "Your Name"', 'git config --global user.email "you@college.edu"'],
-    start: () => freshRepo(), done: s => Boolean(s.config.name && s.config.email) },
-  { id: 'init', title: 'Start a repository', xp: 50,
-    story: 'Your project folder is ordinary until you turn it into a Git repository. Then Git starts watching it.',
-    goal: 'Initialise a repository here', hints: ['git init'],
-    start: () => { const s = freshRepo(); s.config = { name: 'You', email: 'you@college.edu' }; s.files = { 'index.html': '<h1>Hello</h1>' }; return s }, done: s => s.initialized },
-  { id: 'first-commit', title: 'Your first commit', xp: 100,
-    story: 'A commit is a saved snapshot. First you stage what you want to save (git add), then you save it (git commit). Check git status before and after.',
-    goal: 'Commit README.md and index.html so the working tree is clean', hints: ['git status', 'git add .', 'git commit -m "First commit"'],
-    start: () => seeded(state => { state.files = { 'README.md': '# My Project', 'index.html': '<h1>Hello</h1>' } }),
-    done: s => { const g = new Git(s); return Boolean(g.headId('main')) && g.status().clean } },
-  { id: 'history', title: 'Track your changes', xp: 100,
-    story: 'You fixed the heading and added a style sheet. Commit these changes, then look back at your project\'s history.',
-    goal: 'Make a second commit, then run git log', hints: ['git status', 'git add .', 'git commit -m "Add styles and fix heading"', 'git log --oneline'],
-    start: () => seeded((state, git, at) => {
-      const tree = { 'README.md': '# My Project', 'index.html': '<h1>Hello</h1>' }
-      state.branches.main = at(tree, 'First commit'); git.checkoutTree(tree)
-      state.files['index.html'] = '<h1>Hello, Campus!</h1>'; state.files['style.css'] = 'h1 { color: indigo; }'
-    }),
-    done: s => { const g = new Git(s); let n = 0, id = g.headId('main'); while (id) { n++; id = s.commits[id].parents[0] } return n >= 2 && g.status().clean && s.used.includes('log') } },
-  { id: 'branch', title: 'Branch out', xp: 150,
-    story: 'Branches let you try ideas without breaking main. Create a branch called feature, switch to it, and commit a new file there.',
-    goal: 'On branch "feature", commit a new file', hints: ['git switch -c feature', 'echo "Dark mode!" > dark.css', 'git add dark.css', 'git commit -m "Add dark mode"'],
-    start: () => seeded((state, git, at) => { const tree = { 'README.md': '# My Project', 'index.html': '<h1>Hello, Campus!</h1>' }; state.branches.main = at(tree, 'First commit'); git.checkoutTree(tree) }),
-    done: s => { const g = new Git(s); return s.head !== 'main' && Boolean(g.headId()) && g.headId() !== g.headId('main') && !g.contains(g.headId(), g.headId('main')) } },
-  { id: 'merge', title: 'Merge it back', xp: 150,
-    story: 'Your dark mode on the feature branch works. Bring it into main: switch to main, then merge the feature branch.',
-    goal: 'main contains the work from feature', hints: ['git switch main', 'git merge feature', 'git log --oneline'],
-    start: () => seeded((state, git, at) => {
-      const base = { 'README.md': '# My Project', 'index.html': '<h1>Hello, Campus!</h1>' }
-      state.branches.main = at(base, 'First commit')
-      state.branches.feature = at({ ...base, 'dark.css': 'body { background: #111; }' }, 'Add dark mode', 'You', state.branches.main)
-      state.head = 'feature'; git.checkoutTree(state.commits[state.branches.feature].tree)
-    }),
-    done: s => { const g = new Git(s); return s.head === 'main' && g.contains(s.branches.feature, g.headId('main')) } },
-  { id: 'remote', title: 'Connect to GitHub', xp: 150,
-    story: 'Time to share your project. Connect your repository to GitHub (the remote is usually called origin) and push main.',
-    goal: 'Push main to origin', hints: ['git remote add origin https://github.com/you/campus-project.git', 'git push -u origin main'],
-    start: () => seeded((state, git, at) => { const tree = { 'README.md': '# My Project', 'index.html': '<h1>Hello, Campus!</h1>' }; state.branches.main = at(tree, 'First commit'); git.checkoutTree(tree) }),
-    done: s => Boolean(s.remotes.origin) && s.remote.branches.main === s.branches.main && Boolean(s.branches.main) },
-  { id: 'pull', title: 'A teammate pushed', xp: 150,
-    story: 'Priya pushed a contact page to GitHub. Your copy is now behind. Bring her work onto your computer.',
-    goal: 'Get Priya\'s commit into your main', hints: ['git status', 'git pull', 'ls'],
-    start: () => seeded((state, git, at) => {
-      const tree = { 'README.md': '# My Project', 'index.html': '<h1>Hello, Campus!</h1>' }
-      state.branches.main = at(tree, 'First commit'); git.checkoutTree(tree)
-      state.remotes.origin = 'https://github.com/you/campus-project.git'
-      state.remote.branches.main = at({ ...tree, 'contact.html': '<p>Email us!</p>' }, 'Add contact page', 'Priya', state.branches.main)
-    }),
-    done: s => { const g = new Git(s); return g.contains(s.remote.branches.main, g.headId('main')) && g.status().clean } },
-  { id: 'rejected', title: 'Push rejected!', xp: 200,
-    story: 'You committed a new footer, but Priya pushed something first. GitHub rejects your push because you don\'t have her work yet. Pull first, then push.',
-    goal: 'GitHub has both your commit and Priya\'s', hints: ['git push', 'git pull', 'git push'],
-    start: () => seeded((state, git, at) => {
-      const tree = { 'README.md': '# My Project', 'index.html': '<h1>Hello, Campus!</h1>' }
-      const base = at(tree, 'First commit')
-      state.remotes.origin = 'https://github.com/you/campus-project.git'
-      state.remote.branches.main = at({ ...tree, 'about.html': '<p>About us</p>' }, 'Add about page', 'Priya', base)
-      const mine = { ...tree, 'footer.html': '<footer>2026</footer>' }
-      state.branches.main = at(mine, 'Add footer', 'You', base); git.checkoutTree(mine)
-    }),
-    done: s => { const g = new Git(s); const r = s.remote.branches.main; return r === s.branches.main && Object.keys(g.tree(r)).includes('about.html') && Object.keys(g.tree(r)).includes('footer.html') } },
-  { id: 'conflict', title: 'Merge conflict', xp: 250,
-    story: 'You and Priya both changed the same line of index.html. Merge her branch, then decide what the line should say: replace the whole file without the <<<<<<< ======= >>>>>>> markers, add it and commit.',
-    goal: 'Finish the merge with a clean index.html', hints: ['git merge priya', 'cat index.html', 'echo "<h1>Welcome to Campus Commons</h1>" > index.html', 'git add index.html', 'git commit -m "Merge priya and resolve heading"'],
-    start: () => seeded((state, git, at) => {
-      const base = at({ 'index.html': '<h1>Hello</h1>' }, 'First commit')
-      state.branches.priya = at({ 'index.html': '<h1>Hello, Hyderabad!</h1>' }, 'Change heading', 'Priya', base)
-      const mine = { 'index.html': '<h1>Welcome, students!</h1>' }
-      state.branches.main = at(mine, 'Change heading', 'You', base); git.checkoutTree(mine)
-    }),
-    done: s => { const head = s.commits[s.branches.main]; return Boolean(head && head.parents.length === 2 && !s.merging && !Object.values(head.tree).some(text => text.includes('<<<<<<<'))) } },
+const script = (state, lines) => { for (const line of lines) run(state, line); return state }
+const commitCount = (state, branch = 'main') => { let n = 0, id = state.branches[branch]; while (id) { n++; id = state.commits[id].parents[0] } return n }
+const base = { 'README.md': '# Campus Project', 'index.html': '<h1>Hello</h1>' }
+const withCommits = (count, extra) => seeded((state, git, at) => {
+  let tree = { ...base }
+  for (let i = 1; i <= count; i++) { tree = i === 1 ? tree : { ...tree, [`page${i}.html`]: `<p>Page ${i}</p>` }; state.branches.main = at(tree, i === 1 ? 'First commit' : `Add page ${i}`) }
+  git.checkoutTree(tree)
+  extra?.(state, git, at)
+})
+const diverged = () => withCommits(1, (state, git, at) => {
+  const root = state.branches.main
+  state.branches.feature = at({ ...base, 'about.html': '<p>About</p>' }, 'Add about page', 'You', root)
+  state.branches.main = at({ ...base, 'contact.html': '<p>Contact</p>' }, 'Add contact page', 'You', root)
+  git.checkoutTree(state.commits[state.branches.main].tree)
+})
+const conflictSetup = () => withCommits(1, (state, git, at) => {
+  const root = state.branches.main
+  state.branches.priya = at({ ...base, 'index.html': '<h1>Hello, Hyderabad!</h1>' }, 'Change heading', 'Priya', root)
+  state.branches.main = at({ ...base, 'index.html': '<h1>Welcome, students!</h1>' }, 'Change heading', 'You', root)
+  git.checkoutTree(state.commits[state.branches.main].tree)
+})
+const typed = pattern => (state, line) => pattern.test(line)
+
+export const WORLDS = [
+  { id: 'basics', emoji: '💾', title: 'Saving your work', blurb: 'config · init · status · add · commit', levels: [
+    { id: 'l-config', type: 'lesson', title: 'Tell Git who you are', view: 'stage',
+      command: 'git config --global user.name "Your Name"', what: 'Sets the name and email stamped on every commit you make.',
+      under: 'Git saves them once in a settings file on your computer and uses them for every project.',
+      start: () => { const s = freshRepo(); s.files = { 'index.html': '<h1>Hello</h1>' }; return s },
+      steps: [
+        { try: 'git config --global user.name "Your Name"', check: s => Boolean(s.config.name), explain: 'Git now knows your name. Use your real name: teammates see it in the history.' },
+        { try: 'git config --global user.email "you@college.edu"', check: s => Boolean(s.config.email), explain: 'Use the same email as your GitHub account so GitHub links your commits to your profile.' },
+      ] },
+    { id: 'l-init', type: 'lesson', title: 'Start a repository', view: 'stage',
+      command: 'git init', what: 'Turns an ordinary folder into a Git repository.',
+      under: 'Git creates a hidden .git folder where all history will live, and an empty branch called main.',
+      start: () => { const s = freshRepo(); s.config = { name: 'You', email: 'you@college.edu' }; s.files = { ...base }; return s },
+      steps: [{ try: 'git init', check: s => s.initialized, explain: 'Your folder is now a repository. See the three areas: your folder, the staging area and the repository. Your files are "untracked": Git sees them but is not saving them yet.' }] },
+    { id: 'l-add', type: 'lesson', title: 'Check and stage changes', view: 'stage',
+      command: 'git status  ·  git add <file>', what: 'status shows what changed. add puts changes in the staging area: the list of what your next save will include.',
+      under: 'Staging lets you choose exactly what goes into a commit, instead of saving everything at once.',
+      start: () => seeded(state => { state.files = { ...base } }),
+      steps: [
+        { try: 'git status', check: typed(/^git status/), explain: 'Both files are untracked (red): new files Git is not saving yet.' },
+        { try: 'git add README.md', check: s => 'README.md' in s.index, explain: 'README.md moved into the staging area. index.html is still only in your folder.' },
+        { try: 'git add .', check: s => Object.keys(s.files).every(name => name in s.index), explain: 'The dot means "everything in this folder". Both files are staged and ready to save.' },
+      ] },
+    { id: 'l-commit', type: 'lesson', title: 'Save a snapshot', view: 'both',
+      command: 'git commit -m "message"', what: 'Saves everything in the staging area as a commit: a permanent snapshot with your message.',
+      under: 'Each commit stores a snapshot, the author, a message and a link to the commit before it. The branch label main moves forward to the newest commit.',
+      start: () => seeded(state => { state.files = { ...base }; state.index = { ...base } }),
+      steps: [
+        { try: 'git commit -m "First commit"', check: s => commitCount(s) === 1, explain: 'Your first commit is the dot in the tree, with main and HEAD pointing at it. HEAD means "where you are now".' },
+        { try: 'echo "Built by our team" >> README.md', check: s => s.files['README.md'] !== s.index['README.md'], explain: 'You edited README.md. It is now "modified".' },
+        { try: 'git add README.md', check: s => s.files['README.md'] === s.index['README.md'], explain: 'The change is staged.' },
+        { try: 'git commit -m "Update README"', check: s => commitCount(s) === 2, explain: 'A second dot is linked to the first. That line is your project\'s history.' },
+      ] },
+    { id: 'c-three', type: 'challenge', title: 'Challenge: three saves', view: 'both',
+      story: 'Build a history of three commits on main. Create files (for example: echo "hi" > about.html), stage them and commit each time.',
+      start: () => seeded(state => { state.files = { ...base } }),
+      solution: ['git add .', 'git commit -m "First commit"', 'echo "<p>About</p>" > about.html', 'git add .', 'git commit -m "Add about"', 'echo "<p>Contact</p>" > contact.html', 'git add .', 'git commit -m "Add contact"'],
+      requireClean: true },
+  ] },
+  { id: 'history', emoji: '🕰️', title: 'Looking back', blurb: 'log · diff · restore', levels: [
+    { id: 'l-log', type: 'lesson', title: 'Read the history', view: 'graph',
+      command: 'git log  ·  git log --oneline', what: 'Lists commits from newest to oldest: who and why.',
+      under: 'Git starts at HEAD and follows each commit\'s link to the one before it: exactly the line in the tree.',
+      start: () => withCommits(3),
+      steps: [
+        { try: 'git log', check: typed(/^git log(?!.*--oneline)/), explain: 'The full view: commit id, author and message for each commit.' },
+        { try: 'git log --oneline', check: typed(/^git log.*--oneline/), explain: 'The short view. The 7 characters are commit ids: the same ids as the dots in the tree.' },
+      ] },
+    { id: 'l-diff', type: 'lesson', title: 'See exactly what changed', view: 'stage',
+      command: 'git diff', what: 'Shows the lines you changed but have not staged yet.',
+      under: 'diff compares your folder with the staging area. Red lines were removed, green lines were added.',
+      start: () => withCommits(1, state => { state.files['index.html'] = '<h1>Hello, Campus!</h1>' }),
+      steps: [
+        { try: 'git diff', check: typed(/^git diff/), explain: 'You changed the heading: the old line in red, the new one in green.' },
+        { try: 'git add index.html', check: s => s.index['index.html'] === s.files['index.html'], explain: 'Once staged, git diff shows nothing: your folder and the staging area match.' },
+        { try: 'git commit -m "Change heading"', check: s => commitCount(s) === 2, explain: 'Saved.' },
+      ] },
+    { id: 'l-restore', type: 'lesson', title: 'Undo a mistake', view: 'stage',
+      command: 'git restore <file>', what: 'Throws away changes in a file and brings back the last saved version.',
+      under: 'restore copies the file back from the staging area. Careful: the discarded changes are gone for good.',
+      start: () => withCommits(1, state => { state.files['index.html'] = '<h1>Oops, I broke everything</h1>' }),
+      steps: [
+        { try: 'cat index.html', check: typed(/^cat index\.html/), explain: 'The file is broken.' },
+        { try: 'git restore index.html', check: s => s.files['index.html'] === s.index['index.html'], explain: 'The file is back to its saved version.' },
+        { try: 'git status', check: typed(/^git status/), explain: '"Working tree clean": nothing changed since the last commit.' },
+      ] },
+    { id: 'c-undo', type: 'challenge', title: 'Challenge: keep the good, drop the bad', view: 'both',
+      story: 'You added style.css (good) but broke index.html by accident (bad). Throw away the index.html change, commit only style.css, and finish with a clean working tree.',
+      start: () => withCommits(2, state => { state.files['index.html'] = '<h1>broken'; state.files['style.css'] = 'h1 { color: indigo; }' }),
+      solution: ['git restore index.html', 'git add style.css', 'git commit -m "Add styles"'], requireClean: true },
+  ] },
+  { id: 'branches', emoji: '🌿', title: 'Branches', blurb: 'branch · switch · merge', levels: [
+    { id: 'l-branch', type: 'lesson', title: 'Create a branch', view: 'graph',
+      command: 'git branch <name>', what: 'Creates a new branch: a separate line of work.',
+      under: 'A branch is just a label pointing at a commit. Creating one copies nothing, so it is instant.',
+      start: () => withCommits(2),
+      steps: [
+        { try: 'git branch feature', check: s => 'feature' in s.branches, explain: 'A new label, feature, sits on the same commit as main. HEAD is still on main.' },
+        { try: 'git branch', check: typed(/^git branch\s*$/), explain: 'Lists branches. The * marks the one you are on.' },
+      ] },
+    { id: 'l-switch', type: 'lesson', title: 'Switch and work on a branch', view: 'graph',
+      command: 'git switch <name>  ·  git switch -c <name>', what: 'Moves HEAD to another branch. -c creates the branch and switches in one step.',
+      under: 'Switching changes the files in your folder to match that branch. New commits move only the branch you are on.',
+      start: () => withCommits(2, state => { state.branches.feature = state.branches.main }),
+      steps: [
+        { try: 'git switch feature', check: s => s.head === 'feature', explain: 'HEAD moved to feature.' },
+        { try: 'echo "Dark mode" > dark.css', check: s => 'dark.css' in s.files, explain: 'A new file on the feature branch.' },
+        { try: 'git add .', check: s => 'dark.css' in s.index, explain: 'Staged.' },
+        { try: 'git commit -m "Add dark mode"', check: s => s.branches.feature !== s.branches.main, explain: 'Only feature moved forward; main stayed put. The branches have split.' },
+        { try: 'git switch main', check: s => s.head === 'main', explain: 'Back on main, and dark.css left your folder. It is safe on feature.' },
+      ] },
+    { id: 'l-merge-ff', type: 'lesson', title: 'Merge: fast-forward', view: 'graph',
+      command: 'git merge <branch>', what: 'Brings another branch\'s work into the branch you are on.',
+      under: 'If main has not moved since feature split off, Git simply slides main forward. This is a fast-forward: no new commit.',
+      start: () => withCommits(1, (state, git, at) => { state.branches.feature = at({ ...base, 'dark.css': 'body{}' }, 'Add dark mode', 'You', state.branches.main) }),
+      steps: [{ try: 'git merge feature', check: s => s.branches.main === s.branches.feature, explain: 'main jumped forward to the same commit as feature.' }] },
+    { id: 'l-merge', type: 'lesson', title: 'Merge: joining two lines', view: 'graph',
+      command: 'git merge <branch>', what: 'When both branches have new commits, Git combines them.',
+      under: 'Git creates a merge commit with two parents, one from each branch. In the tree, two lines flow into it.',
+      start: () => diverged(),
+      steps: [
+        { try: 'git merge feature', check: s => s.commits[s.branches.main].parents.length === 2, explain: 'A merge commit joins both lines. main now has the about page and the contact page.' },
+        { try: 'ls', check: typed(/^ls/), explain: 'Both files are in your folder.' },
+      ] },
+    { id: 'c-feature', type: 'challenge', title: 'Challenge: build a feature branch', view: 'graph',
+      story: 'Match the goal tree: a branch called login with two commits of its own, and HEAD on login.',
+      start: () => withCommits(1),
+      solution: ['git switch -c login', 'echo "<form>" > login.html', 'git add .', 'git commit -m "Login page"', 'echo "<button>" >> login.html', 'git add .', 'git commit -m "Login button"'] },
+    { id: 'c-two', type: 'challenge', title: 'Challenge: two features, one main', view: 'graph',
+      story: 'Make branches navbar and footer, one commit each, both starting from main\'s first commit. Then merge both into main so your tree matches the goal.',
+      start: () => withCommits(1),
+      solution: ['git switch -c navbar', 'echo "<nav>" > nav.html', 'git add .', 'git commit -m "Navbar"', 'git switch main', 'git switch -c footer', 'echo "<footer>" > footer.html', 'git add .', 'git commit -m "Footer"', 'git switch main', 'git merge navbar', 'git merge footer'] },
+  ] },
+  { id: 'remote', emoji: '☁️', title: 'Teamwork with GitHub', blurb: 'remote · push · pull', levels: [
+    { id: 'l-remote', type: 'lesson', title: 'Connect to GitHub', view: 'graph',
+      command: 'git remote add origin <url>', what: 'Links your repository to a copy on GitHub, called a remote.',
+      under: 'origin is just a nickname for the GitHub address, so you never retype the URL.',
+      start: () => withCommits(2),
+      steps: [
+        { try: 'git remote add origin https://github.com/you/campus-project.git', check: s => Boolean(s.remotes.origin), explain: 'Your repository now knows where its GitHub copy lives.' },
+        { try: 'git remote -v', check: typed(/^git remote -v/), explain: 'Shows the address used to fetch and push.' },
+      ] },
+    { id: 'l-push', type: 'lesson', title: 'Push your commits', view: 'graph',
+      command: 'git push -u origin main', what: 'Uploads your commits to GitHub.',
+      under: 'The green origin/main label shows where GitHub is. After a push it matches main. -u remembers the link, so next time plain git push works.',
+      start: () => withCommits(2, state => { state.remotes.origin = 'https://github.com/you/campus-project.git' }),
+      steps: [
+        { try: 'git push -u origin main', check: s => s.remote.branches.main === s.branches.main, explain: 'GitHub has your commits: origin/main sits on the same commit as main.' },
+        { try: 'echo "v2" >> README.md', check: s => s.files['README.md'] !== s.index['README.md'], explain: 'A new change…' },
+        { try: 'git commit -am "Update README"', check: s => s.branches.main !== s.remote.branches.main, explain: '…committed (-a stages changed files for you). main is now one commit ahead of origin/main.' },
+        { try: 'git push', check: s => s.remote.branches.main === s.branches.main, explain: 'Pushed again. GitHub is up to date.' },
+      ] },
+    { id: 'l-pull', type: 'lesson', title: 'Get a teammate\'s work', view: 'graph',
+      command: 'git pull', what: 'Downloads new commits from GitHub and merges them into your branch.',
+      under: 'Priya pushed a commit, so origin/main is ahead of your main. Pull brings main up to it.',
+      start: () => withCommits(1, (state, git, at) => {
+        state.remotes.origin = 'https://github.com/you/campus-project.git'
+        state.remote.branches.main = at({ ...base, 'contact.html': '<p>Email us</p>' }, 'Add contact page', 'Priya', state.branches.main)
+      }),
+      steps: [
+        { try: 'git status', check: typed(/^git status/), explain: 'Git says your branch is behind origin/main.' },
+        { try: 'git pull', check: s => s.branches.main === s.remote.branches.main, explain: 'main caught up, and Priya\'s contact.html is in your folder.' },
+      ] },
+    { id: 'c-sync', type: 'challenge', title: 'Challenge: push was rejected', view: 'graph',
+      story: 'You committed a footer, but Priya pushed an about page first, so GitHub rejects your push. Make GitHub (origin/main) contain both commits, matching the goal.',
+      start: () => withCommits(1, (state, git, at) => {
+        const root = state.branches.main
+        state.remotes.origin = 'https://github.com/you/campus-project.git'
+        state.remote.branches.main = at({ ...base, 'about.html': '<p>About</p>' }, 'Add about page', 'Priya', root)
+        state.branches.main = at({ ...base, 'footer.html': '<footer>' }, 'Add footer', 'You', root)
+        git.checkoutTree(state.commits[state.branches.main].tree)
+      }),
+      solution: ['git push', 'git pull', 'git push'] },
+  ] },
+  { id: 'conflicts', emoji: '⚔️', title: 'Merge conflicts', blurb: 'resolve · add · commit', levels: [
+    { id: 'l-conflict', type: 'lesson', title: 'Resolve a conflict', view: 'both',
+      command: 'edit the file → git add → git commit', what: 'When two branches change the same line, Git cannot choose for you. You decide.',
+      under: 'Git writes both versions into the file between <<<<<<<, ======= and >>>>>>> markers. Keep what you want, delete the markers, then add and commit.',
+      start: conflictSetup,
+      steps: [
+        { try: 'git merge priya', check: s => Boolean(s.merging), explain: 'CONFLICT: you and Priya both changed the heading. The merge is paused.' },
+        { try: 'cat index.html', check: typed(/^cat index\.html/), explain: 'Your version is between <<<<<<< and =======; Priya\'s is between ======= and >>>>>>>.' },
+        { try: 'echo "<h1>Welcome to Campus Commons</h1>" > index.html', check: s => !s.files['index.html'].includes('<<<<<<<'), explain: 'You wrote the final heading, with no markers left.' },
+        { try: 'git add index.html', check: s => !s.index['index.html'].includes('<<<<<<<'), explain: 'Staging the file tells Git the conflict is resolved.' },
+        { try: 'git commit -m "Merge priya, resolve heading"', check: s => !s.merging && s.commits[s.branches.main].parents.length === 2, explain: 'The merge commit joins both lines. Conflict solved!' },
+      ] },
+    { id: 'c-conflict', type: 'challenge', title: 'Challenge: settle the colour war', view: 'both',
+      story: 'You and Priya both changed style.css on different branches. Merge her design branch into main, resolve the conflict, and match the goal tree.',
+      start: () => withCommits(1, (state, git, at) => {
+        const root = state.branches.main
+        state.branches.design = at({ ...base, 'style.css': 'h1 { color: teal; }' }, 'Teal headings', 'Priya', root)
+        state.branches.main = at({ ...base, 'style.css': 'h1 { color: indigo; }' }, 'Indigo headings', 'You', root)
+        git.checkoutTree(state.commits[state.branches.main].tree)
+      }),
+      solution: ['git merge design', 'echo "h1 { color: indigo; }" > style.css', 'git add style.css', 'git commit -m "Merge design"'], requireClean: true },
+  ] },
 ]
+const LEVELS = WORLDS.flatMap(world => world.levels.map(level => ({ ...level, world })))
+const xpOf = level => level.type === 'lesson' ? 50 : 100
+
+// Structural fingerprint: which branches exist, how commits connect, where HEAD and origin/main are.
+// Commit ids and messages are ignored, so any correct sequence of commands matches the goal.
+function shape(state) {
+  const memo = {}
+  const key = id => id ? (memo[id] ??= '(' + state.commits[id].parents.map(key).join(',') + ')') : '-'
+  return JSON.stringify({ branches: Object.keys(state.branches).sort().map(name => [name, key(state.branches[name])]),
+    head: state.head, remote: key(state.remote.branches.main ?? null), merging: Boolean(state.merging) })
+}
+const targetOf = level => script(level.start(), level.solution)
+function levelDone(level, state, stepIndex) {
+  if (level.type === 'lesson') return stepIndex >= level.steps.length
+  return shape(state) === shape(targetOf(level)) && (!level.requireClean || new Git(state).status().clean)
+}
 
 // ---------------------------------------------------------------------------------------------------------------
-// Page
+// Diagrams: the three areas (folder → staging → repository) and an SVG commit tree.
 // ---------------------------------------------------------------------------------------------------------------
-export async function gitLab({ app, params, show, api, safe, notify, openDialog, session }) {
-  const view = params.get('view') === 'setup' ? 'setup' : 'quest'
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
+function stageView(state, changed = new Set()) {
+  if (!state.initialized) return `<div class="gv-stage"><div class="gv-area"><h4>📁 Your folder</h4>${Object.keys(state.files).map(name => `<span class="gv-file">${esc(name)}</span>`).join('') || '<em>empty</em>'}
+    <p class="gv-note">Not a Git repository yet</p></div></div>`
+  const git = new Git(state), { staged, unstaged, untracked } = git.status()
+  const head = git.headId(), headTree = git.headTree()
+  const tone = name => untracked.includes(name) ? 'untracked' : unstaged.some(([, n]) => n === name) ? 'modified' : staged.some(([, n]) => n === name) ? 'staged' : 'clean'
+  const chip = (name, kind, label = '') => `<span class="gv-file is-${kind}${changed.has(name) ? ' is-changed' : ''}">${esc(name)}${label ? `<small>${esc(label)}</small>` : ''}</span>`
+  return `<div class="gv-stage">
+    <div class="gv-area"><h4>📁 Your folder <small>working tree</small></h4>${Object.keys(state.files).sort().map(name => chip(name, tone(name), tone(name) === 'clean' ? '' : tone(name))).join('') || '<em>empty</em>'}</div>
+    <div class="gv-arrow"><span>git add</span><b>→</b></div>
+    <div class="gv-area is-staging"><h4>📋 Staging area <small>next commit</small></h4>${staged.map(([kind, name]) => chip(name, 'staged', kind)).join('') || '<em>nothing staged</em>'}</div>
+    <div class="gv-arrow"><span>git commit</span><b>→</b></div>
+    <div class="gv-area is-repo"><h4>🗄️ Repository <small>${head ? 'commit ' + head : 'no commits yet'}</small></h4>${Object.keys(headTree).sort().map(name => chip(name, 'saved')).join('') || '<em>empty</em>'}
+      ${head ? `<p class="gv-note">“${esc(state.commits[head].message)}”</p>` : ''}</div></div>`
+}
+function graphSvg(state, fresh = new Set()) {
+  const commits = state.commits
+  const tips = Object.entries(state.branches).filter(([, id]) => id)
+  const remoteTip = state.remote.branches.main
+  if (!tips.length && !remoteTip) return '<div class="gv-empty">No commits yet: the tree grows when you commit.</div>'
+  const depth = {}
+  const depthOf = id => depth[id] ??= commits[id].parents.length ? 1 + Math.max(...commits[id].parents.map(depthOf)) : 0
+  const laneTips = [...tips.filter(([name]) => name === 'main'), ...tips.filter(([name]) => name !== 'main')].map(([, id]) => id)
+  if (remoteTip) laneTips.push(remoteTip)
+  const lane = {}, used = []
+  laneTips.forEach((tip, index) => { let id = tip; while (id && lane[id] === undefined) { lane[id] = index; if (!used.includes(index)) used.push(index); id = commits[id].parents[0] } })
+  let added = true
+  while (added) { added = false; for (const id of Object.keys(lane)) for (const parent of commits[id].parents) if (lane[parent] === undefined) { lane[parent] = lane[id]; added = true } }
+  const pos = id => ({ x: 34 + depthOf(id) * 76, y: 34 + used.indexOf(lane[id]) * 80 })
+  const edges = [], nodes = [], labels = []
+  for (const id of Object.keys(lane)) {
+    const { x, y } = pos(id)
+    for (const parent of commits[id].parents) {
+      const p = pos(parent)
+      edges.push(p.y === y ? `<path d="M${p.x} ${p.y} L${x} ${y}"/>` : `<path d="M${p.x} ${p.y} C${p.x + 42} ${p.y}, ${x - 42} ${y}, ${x} ${y}"/>`)
+    }
+    nodes.push(`<g class="gv-node${commits[id].parents.length > 1 ? ' is-merge' : ''}${fresh.has(id) ? ' is-new' : ''}${commits[id].author !== 'You' ? ' is-team' : ''}">
+      <circle cx="${x}" cy="${y}" r="13"/><text x="${x}" y="${y + 29}" class="gv-id">${esc(id.slice(0, 4))}</text><title>${esc(commits[id].message)} · ${esc(commits[id].author)}</title></g>`)
+  }
+  const byTip = {}
+  for (const [name, id] of tips) (byTip[id] ||= []).push({ text: name === state.head ? `HEAD → ${name}` : name, kind: name === state.head ? 'head' : 'branch' })
+  if (remoteTip) (byTip[remoteTip] ||= []).push({ text: 'origin/main', kind: 'remote' })
+  for (const [id, list] of Object.entries(byTip)) {
+    const { x, y } = pos(id)
+    list.forEach((label, index) => {
+      const width = label.text.length * 6.6 + 14, top = y - 36 - index * 20
+      labels.push(`<g class="gv-label is-${label.kind}"><rect x="${x - width / 2}" y="${top}" width="${width}" height="17" rx="8.5"/><text x="${x}" y="${top + 12.5}">${esc(label.text)}</text></g>`)
+    })
+  }
+  const ids = Object.keys(lane)
+  const maxX = Math.max(...ids.map(id => pos(id).x)) + 90
+  const maxY = Math.max(...ids.map(id => pos(id).y)) + 42
+  const topPad = 24 + 20 * Math.max(0, ...Object.values(byTip).map(list => list.length - 1))
+  return `<svg class="gv-graph" viewBox="0 ${-topPad} ${maxX} ${maxY + topPad}" width="${maxX}" height="${maxY + topPad}" role="img" aria-label="Commit tree">
+    <g class="gv-edges">${edges.join('')}</g>${nodes.join('')}${labels.join('')}</svg>`
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pages: overview (worlds), full-screen game, and the optional real setup.
+// ---------------------------------------------------------------------------------------------------------------
+export async function gitLab({ app, params, page, show, api, safe, notify, session }) {
   const progress = await api('git-lab')
-  const done = new Set(progress.levels)
+  const done = new Set(progress.levels.filter(id => LEVELS.some(level => level.id === id)))
+  if (page === 'git-quest') return game(params.get('level'))
+  const view = params.get('view') === 'setup' ? 'setup' : 'quest'
   const tabs = `<nav class="subnav" aria-label="Git Lab"><a class="button" href="/?page=git-lab" ${view === 'quest' ? 'aria-current="page"' : ''}>🎮 Git Quest</a>
     <a class="button" href="/?page=git-lab&view=setup" ${view === 'setup' ? 'aria-current="page"' : ''}>🔗 Set up Git & GitHub <small class="muted">(optional)</small></a></nav>`
-  const intro = view === 'quest'
-    ? 'Learn Git by playing. A safe practice terminal: type real commands, nothing on your computer is touched.'
-    : 'Install Git on your own computer and connect it to GitHub, step by step. We check GitHub to confirm it worked.'
-  if (view === 'setup') return setup()
+  if (view === 'setup') return setup(tabs)
+  const xp = LEVELS.filter(level => done.has(level.id)).reduce((total, level) => total + xpOf(level), 0)
+  const next = LEVELS.find(level => !done.has(level.id))
+  show(`<section class="hero"><h1>Git Lab</h1><p>Every developer team uses Git. Learn it by doing, in a safe practice terminal with live diagrams. Nothing on your computer is touched.</p></section>${tabs}
+    <section class="gl-intro panel"><div class="gl-how">
+      <div><span class="gl-step">1</span><b>Learn</b><span>Each lesson explains one command and what it does.</span></div>
+      <div><span class="gl-step">2</span><b>Try</b><span>Type it and watch the diagram show what happened underneath.</span></div>
+      <div><span class="gl-step">3</span><b>Challenge</b><span>Get a goal tree, then use what you learned until your tree matches.</span></div></div>
+      <div class="gl-progress"><div><b class="gl-xp">${xp}</b> XP · ${done.size}/${LEVELS.length} levels</div><progress max="${LEVELS.length}" value="${done.size}"></progress>
+        ${next ? `<a class="button primary" href="/?page=git-quest&level=${next.id}">${done.size ? 'Continue' : 'Start Git Quest'} →</a>` : '<span class="badge">🏆 Git Quest complete</span>'}</div></section>
+    <div class="gl-worlds">${WORLDS.map((world, index) => {
+      const finished = world.levels.filter(level => done.has(level.id)).length
+      return `<article class="panel gl-world${finished === world.levels.length ? ' is-done' : ''}"><header><span class="gl-emoji" aria-hidden="true">${world.emoji}</span>
+        <div><small>World ${index + 1}</small><h2>${world.title}</h2><p class="muted">${world.blurb}</p></div><span class="gl-count">${finished}/${world.levels.length}</span></header>
+        <ol>${world.levels.map(level => `<li><a href="/?page=git-quest&level=${level.id}" class="${done.has(level.id) ? 'is-done' : ''}">
+          <span class="gl-tick">${done.has(level.id) ? '✓' : level.type === 'lesson' ? '📘' : '🎯'}</span><span class="gl-name">${safe(level.title)}</span><small>${level.type === 'lesson' ? 'Lesson' : 'Challenge'}</small></a></li>`).join('')}</ol></article>`
+    }).join('')}</div>`)
 
-  let current = LEVELS.find(level => !done.has(level.id)) || LEVELS[0]
-  let state, history = [], historyIndex = 0
-  const xp = () => LEVELS.filter(level => done.has(level.id)).reduce((total, level) => total + level.xp, 0)
-  show(`<section class="hero"><h1>Git Lab</h1><p>${intro}</p></section>${tabs}
-    <div class="gq">
-      <aside class="gq-levels panel"><div class="gq-score"><b id="gq-xp">${xp()}</b><span>XP</span><small id="gq-count">${done.size}/${LEVELS.length} levels</small></div>
-        <div class="gq-bar"><i id="gq-bar" style="width:${done.size / LEVELS.length * 100}%"></i></div>
-        <ol id="gq-list">${LEVELS.map((level, index) => `<li><button type="button" data-level="${level.id}"><span class="gq-dot">${done.has(level.id) ? '✓' : index + 1}</span>${safe(level.title)}</button></li>`).join('')}</ol></aside>
-      <section class="gq-main">
-        <div class="panel gq-brief"><div class="gq-brief-head"><h2 id="gq-title"></h2><span class="badge" id="gq-reward"></span></div>
-          <p id="gq-story"></p><p class="gq-goal">🎯 <b>Goal:</b> <span id="gq-goal"></span></p>
-          <div class="actions"><button type="button" id="gq-hint">💡 Hint</button><button type="button" id="gq-reset">↺ Restart level</button></div>
-          <ol class="gq-hints" id="gq-hints" hidden></ol></div>
-        <div class="gq-terminal" id="gq-terminal"><div class="gq-term-bar"><i></i><i></i><i></i><span>student@campus: ~/project</span></div>
-          <div class="gq-output" id="gq-output" role="log" aria-live="polite"></div>
-          <form id="gq-form" class="gq-input"><span class="gq-prompt" id="gq-prompt">$</span><input id="gq-command" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Type a command" placeholder="type a command, e.g. git status"></form></div>
-        <div class="gq-success panel" id="gq-success" hidden></div>
-      </section>
-      <aside class="gq-repo panel" id="gq-repo" aria-label="Repository view"></aside>
-    </div>`)
-  const $ = id => app.querySelector('#' + id)
-  const output = $('gq-output'), input = $('gq-command')
-  const colour = text => safe(text).replace(/&lt;([gry])&gt;([\s\S]*?)&lt;\/\1&gt;/g, '<span class="gq-$1">$2</span>')
-  const print = (text, kind = '') => { if (text) output.insertAdjacentHTML('beforeend', `<pre class="${kind}">${kind === 'gq-cmd' ? safe(text) : colour(text)}</pre>`); output.scrollTop = output.scrollHeight }
-  function drawRepo() {
-    const git = new Git(state)
-    $('gq-prompt').innerHTML = state.initialized ? `<span class="gq-branch">(${safe(state.head)}${state.merging ? '|MERGING' : ''})</span> $` : '$'
-    const { staged, unstaged, untracked } = state.initialized ? git.status() : { staged: [], unstaged: [], untracked: [] }
-    const mark = name => untracked.includes(name) ? ['untracked', 'gq-r'] : unstaged.some(([, n]) => n === name) ? ['modified', 'gq-y']
-      : staged.some(([, n]) => n === name) ? ['staged', 'gq-g'] : ['committed', '']
-    const names = [...new Set([...Object.keys(state.files), ...staged.map(([, n]) => n)])].sort()
-    const filesHtml = `<h3>Files</h3><ul class="gq-files">${names.map(name => { const [label, cls] = state.initialized ? mark(name) : ['', '']
-      return `<li><span>📄 ${safe(name)}</span>${label ? `<small class="${cls}">${label}</small>` : ''}</li>` }).join('') || '<li class="muted">empty folder</li>'}</ul>`
-    if (!state.initialized) { $('gq-repo').innerHTML = `<h3>Repository</h3><p class="muted">Not a Git repository yet.</p>${filesHtml}`; return }
-    const commits = []
-    const walk = start => { let cursor = start; while (cursor && !commits.includes(cursor)) { commits.push(cursor); cursor = state.commits[cursor].parents[0] } }
-    for (const id of Object.values(state.branches)) walk(id)
-    walk(state.remote.branches.main)
-    const labels = id => [...Object.entries(state.branches).filter(([, t]) => t === id).map(([n]) => `<span class="gq-tag${n === state.head ? ' is-head' : ''}">${n === state.head ? 'HEAD → ' : ''}${safe(n)}</span>`),
-      ...(state.remote.branches.main === id ? ['<span class="gq-tag is-remote">origin/main</span>'] : [])].join('')
-    $('gq-repo').innerHTML = `<h3>Branch</h3><p><span class="gq-tag is-head">${safe(state.head)}</span>${state.remotes.origin ? ' <span class="muted">· linked to GitHub</span>' : ''}</p>
-      ${filesHtml}<h3>Commits</h3><ul class="gq-commits">${commits.slice(0, 8).map(id => `<li><code>${id}</code> ${safe(state.commits[id].message)}
-        <small class="muted">${safe(state.commits[id].author)}</small>${labels(id)}</li>`).join('') || '<li class="muted">No commits yet</li>'}</ul>`
+  function game(levelId) {
+    const level = LEVELS.find(item => item.id === levelId) || LEVELS[0]
+    const index = LEVELS.indexOf(level)
+    const target = level.type === 'challenge' ? targetOf(level) : null
+    let state, step = 0, finished = false
+    const history = []
+    let historyIndex = 0
+    document.body.classList.add('game-mode')
+    show(`<div class="gx">
+      <header class="gx-bar"><a class="button" href="/?page=git-lab">← Git Lab</a>
+        <div class="gx-where"><small>${level.world.emoji} ${safe(level.world.title)} · ${level.type === 'lesson' ? 'Lesson' : 'Challenge'} · level ${index + 1} of ${LEVELS.length}</small><h1>${safe(level.title)}</h1></div>
+        <span class="badge">+${xpOf(level)} XP</span></header>
+      <div class="gx-grid">
+        <section class="gx-side">
+          ${level.type === 'lesson' ? `<div class="panel gx-card"><p class="gx-label">The command</p><code class="gx-cmd">${safe(level.command)}</code>
+            <p><b>What it does:</b> ${safe(level.what)}</p><p class="gx-under"><b>Underneath:</b> ${safe(level.under)}</p></div>
+            <div class="panel gx-card"><p class="gx-label">Try it, step by step</p><ol class="gx-steps">${level.steps.map((item, n) => `<li data-step="${n}"><span class="gx-num">${n + 1}</span>
+              <div><div class="gx-try"><code>${safe(item.try)}</code><button type="button" data-use="${safe(item.try)}">Use</button></div><p class="gx-explain" hidden>${safe(item.explain)}</p></div></li>`).join('')}</ol></div>`
+          : `<div class="panel gx-card"><p class="gx-label">🎯 Your mission</p><p>${safe(level.story)}</p>
+            ${level.requireClean ? '<p class="muted">Finish with a clean working tree (git status: nothing to commit).</p>' : ''}
+            <div class="actions"><button type="button" id="gx-hint">💡 Show solution</button><button type="button" id="gx-reset">↺ Restart</button></div>
+            <ol class="gx-solution" id="gx-solution" hidden>${level.solution.map(line => `<li><code>${safe(line)}</code></li>`).join('')}</ol></div>`}
+          <div class="gx-success panel" id="gx-success" hidden></div>
+        </section>
+        <section class="gx-stage">
+          ${level.type === 'challenge' ? `<div class="gx-compare"><div class="panel gx-tree"><p class="gx-label">Your tree</p><div id="gx-mine" class="gx-canvas"></div></div>
+            <div class="panel gx-tree is-goal"><p class="gx-label">🎯 Goal tree</p><div class="gx-canvas">${graphSvg(target)}</div></div></div>`
+          : level.view !== 'stage' ? `<div class="panel gx-tree"><p class="gx-label">Commit tree: what is happening underneath</p><div id="gx-mine" class="gx-canvas"></div></div>` : ''}
+          ${level.view !== 'graph' ? '<div class="panel gx-tree"><p class="gx-label">Where your files are</p><div id="gx-areas"></div></div>' : ''}
+          <div class="gq-terminal" id="gx-terminal"><div class="gq-term-bar"><i></i><i></i><i></i><span>student@campus: ~/project</span></div>
+            <div class="gq-output" id="gx-output" role="log" aria-live="polite"></div>
+            <form id="gx-form" class="gq-input"><span class="gq-prompt" id="gx-prompt">$</span><input id="gx-command" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Type a command" placeholder="type a command, or help"></form></div>
+        </section>
+      </div></div>`)
+    const $ = id => app.querySelector('#' + id)
+    const output = $('gx-output'), input = $('gx-command')
+    const colour = text => safe(text).replace(/&lt;([gry])&gt;([\s\S]*?)&lt;\/\1&gt;/g, '<span class="gq-$1">$2</span>')
+    const print = (text, kind = '') => { if (text) output.insertAdjacentHTML('beforeend', `<pre class="${kind}">${kind === 'gq-cmd' ? safe(text) : colour(text)}</pre>`); output.scrollTop = output.scrollHeight }
+    function draw(fresh = new Set(), changed = new Set()) {
+      $('gx-prompt').innerHTML = state.initialized ? `<span class="gq-branch">(${safe(state.head)}${state.merging ? '|MERGING' : ''})</span> $` : '$'
+      if ($('gx-mine')) $('gx-mine').innerHTML = graphSvg(state, fresh)
+      if ($('gx-areas')) $('gx-areas').innerHTML = stageView(state, changed)
+      if (level.type === 'lesson') for (const item of app.querySelectorAll('[data-step]')) {
+        const n = Number(item.dataset.step)
+        item.classList.toggle('is-done', n < step)
+        item.classList.toggle('is-current', n === step)
+        item.querySelector('.gx-explain').hidden = n >= step
+      }
+    }
+    function reset() {
+      state = level.start(); step = 0; finished = false
+      output.innerHTML = ''
+      $('gx-success').hidden = true
+      print(level.type === 'lesson' ? 'Follow the steps: type each command (or press Use) and watch the diagram change.' : 'Make your tree match the goal tree. Type help for all commands.', 'gq-muted')
+      draw()
+      input.focus()
+    }
+    function complete() {
+      finished = true
+      const first = !done.has(level.id)
+      done.add(level.id)
+      const nextLevel = LEVELS[index + 1]
+      $('gx-success').hidden = false
+      $('gx-success').innerHTML = `<div class="gq-win">🎉</div><div><h3>${level.type === 'lesson' ? 'Lesson complete!' : 'Challenge solved!'}</h3><p>${first ? `+${xpOf(level)} XP · ` : ''}${nextLevel ? `Next: ${safe(nextLevel.title)}` : 'You finished Git Quest!'}</p></div>
+        ${nextLevel ? `<a class="button primary" href="/?page=git-quest&level=${nextLevel.id}">Next →</a>` : '<a class="button primary" href="/?page=git-lab&view=setup">Set up real Git →</a>'}`
+      $('gx-success').scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      if (first) api('git-lab/level', 'PUT', { level: level.id }).catch(() => notify('Progress could not be saved. Check your connection.'))
+    }
+    function execute(line) {
+      const before = new Set(Object.keys(state.commits))
+      const snapshot = JSON.stringify([state.files, state.index])
+      print((state.initialized ? `(${state.head}) $ ` : '$ ') + line, 'gq-cmd')
+      const result = run(state, line)
+      if (result?.clear) output.innerHTML = ''
+      else print(result)
+      const fresh = new Set(Object.keys(state.commits).filter(id => !before.has(id)))
+      const changed = new Set(snapshot === JSON.stringify([state.files, state.index]) ? [] : Object.keys(state.files))
+      if (level.type === 'lesson' && step < level.steps.length) {
+        if (level.steps[step].check(state, line)) { print('✓ ' + level.steps[step].explain, 'gq-good'); step++ }
+        else if (!result?.clear) print(`Tip: this lesson's next step is: ${level.steps[step].try}`, 'gq-muted')
+      }
+      draw(fresh, changed)
+      if (!finished && levelDone(level, state, step)) complete()
+    }
+    $('gx-form').addEventListener('submit', event => {
+      event.preventDefault()
+      const line = input.value.trim()
+      input.value = ''
+      if (!line) return
+      history.push(line); historyIndex = history.length
+      execute(line)
+    })
+    input.addEventListener('keydown', event => {
+      if (event.key === 'ArrowUp' && historyIndex > 0) { input.value = history[--historyIndex]; event.preventDefault() }
+      if (event.key === 'ArrowDown') { historyIndex = Math.min(history.length, historyIndex + 1); input.value = history[historyIndex] || '' }
+    })
+    app.querySelector('.gx-side').addEventListener('click', event => { const use = event.target.closest('[data-use]'); if (use) { input.value = use.dataset.use; input.focus() } })
+    $('gx-hint')?.addEventListener('click', () => { $('gx-solution').hidden = !$('gx-solution').hidden })
+    $('gx-reset')?.addEventListener('click', reset)
+    $('gx-terminal').addEventListener('click', () => input.focus())
+    reset()
   }
-  function load(level) {
-    current = level
-    state = level.start()
-    output.innerHTML = ''
-    $('gq-title').textContent = level.title
-    $('gq-reward').textContent = '+' + level.xp + ' XP'
-    $('gq-story').textContent = level.story
-    $('gq-goal').textContent = level.goal
-    $('gq-hints').hidden = true
-    $('gq-hints').innerHTML = level.hints.map(hint => `<li><code>${safe(hint)}</code> <button type="button" data-use="${safe(hint)}">Use</button></li>`).join('')
-    $('gq-success').hidden = true
-    for (const button of app.querySelectorAll('[data-level]')) button.toggleAttribute('aria-current', button.dataset.level === level.id)
-    print(`Level ${LEVELS.indexOf(level) + 1} · ${level.title} — type "help" any time.`, 'gq-muted')
-    drawRepo()
-    input.focus()
-  }
-  async function complete() {
-    const first = !done.has(current.id)
-    done.add(current.id)
-    const next = LEVELS.find(level => !done.has(level.id))
-    $('gq-success').hidden = false
-    $('gq-success').innerHTML = `<div class="gq-win">🎉</div><div><h3>Level complete!</h3><p>${first ? `+${current.xp} XP. ` : ''}${next ? `Next up: <b>${safe(next.title)}</b>` : 'You finished Git Quest! You know the Git workflow used in real teams.'}</p></div>
-      ${next ? '<button type="button" class="primary" id="gq-next">Next level →</button>' : '<a class="button primary" href="/?page=git-lab&view=setup">Set up real Git & GitHub →</a>'}`
-    $('gq-next')?.addEventListener('click', () => load(next))
-    for (const button of app.querySelectorAll('[data-level]')) if (done.has(button.dataset.level)) button.querySelector('.gq-dot').textContent = '✓'
-    $('gq-xp').textContent = xp()
-    $('gq-count').textContent = `${done.size}/${LEVELS.length} levels`
-    $('gq-bar').style.width = done.size / LEVELS.length * 100 + '%'
-    if (first) api('git-lab/level', 'PUT', { level: current.id }).catch(() => notify('Progress could not be saved. Check your connection.'))
-  }
-  function execute(line) {
-    print((state.initialized ? `(${state.head}) $ ` : '$ ') + line, 'gq-cmd')
-    const result = run(state, line)
-    if (result?.clear) output.innerHTML = ''
-    else print(result)
-    drawRepo()
-    if (current.done(state) && $('gq-success').hidden) complete()
-  }
-  $('gq-form').addEventListener('submit', event => {
-    event.preventDefault()
-    const line = input.value.trim()
-    input.value = ''
-    if (!line) return
-    history.push(line); historyIndex = history.length
-    execute(line)
-  })
-  input.addEventListener('keydown', event => {
-    if (event.key === 'ArrowUp' && historyIndex > 0) { input.value = history[--historyIndex]; event.preventDefault() }
-    if (event.key === 'ArrowDown') { historyIndex = Math.min(history.length, historyIndex + 1); input.value = history[historyIndex] || '' }
-  })
-  $('gq-hint').addEventListener('click', () => { $('gq-hints').hidden = !$('gq-hints').hidden })
-  $('gq-hints').addEventListener('click', event => { const use = event.target.closest('[data-use]'); if (use) { input.value = use.dataset.use; input.focus() } })
-  $('gq-reset').addEventListener('click', () => load(current))
-  $('gq-list').addEventListener('click', event => { const pick = event.target.closest('[data-level]'); if (pick) load(LEVELS.find(level => level.id === pick.dataset.level)) })
-  $('gq-terminal').addEventListener('click', () => input.focus())
-  load(current)
 
-  // ------------------------------------------------------------------------------------------------------------
   // Optional real setup: personalised commands, copy buttons, and verification against GitHub's public data.
-  // ------------------------------------------------------------------------------------------------------------
-  function setup() {
+  function setup(tabs) {
     const saved = JSON.parse(localStorage.getItem('git-setup') || '{}')
     const os = saved.os || (/Mac/i.test(navigator.platform) ? 'mac' : /Linux/i.test(navigator.platform) ? 'linux' : 'windows')
     const name = session?.profile?.name || 'Your Name'
@@ -525,10 +741,9 @@ export async function gitLab({ app, params, show, api, safe, notify, openDialog,
       cli: { windows: ['winget install --id GitHub.cli -e', 'gh auth login'], mac: ['brew install gh', 'gh auth login'], linux: ['sudo apt install -y gh', 'gh auth login'] },
     }
     const code = lines => `<div class="gs-code"><pre>${lines.map(safe).join('\n')}</pre><button type="button" class="gs-copy" data-copy="${safe(lines.join('\n'))}">Copy</button></div>`
-    const checked = key => saved.done?.[key] ? 'checked' : ''
-    const step = (key, number, title, body) => `<li class="panel gs-step"><label class="gs-check"><input type="checkbox" data-step="${key}" ${checked(key)}><span>${number}</span></label>
+    const step = (key, number, title, body) => `<li class="panel gs-step"><label class="gs-check"><input type="checkbox" data-step="${key}" ${saved.done?.[key] ? 'checked' : ''}><span>${number}</span></label>
       <div><h3>${title}</h3>${body}</div></li>`
-    show(`<section class="hero"><h1>Git Lab</h1><p>${intro}</p></section>${tabs}
+    show(`<section class="hero"><h1>Git Lab</h1><p>Install Git on your own computer and connect it to GitHub, step by step. We check GitHub to confirm it worked.</p></section>${tabs}
       ${progress.github_verified_at ? `<section class="panel gs-verified">✅ <div><b>GitHub connected</b><p class="muted">Verified as <a href="https://github.com/${safe(progress.github_username)}" target="_blank" rel="noopener noreferrer">@${safe(progress.github_username)}</a>. Your profile shows your GitHub link.</p></div></section>` : ''}
       <div class="gs-os" role="radiogroup" aria-label="Your computer">${[['windows', '🪟 Windows'], ['mac', '🍎 macOS'], ['linux', '🐧 Linux']].map(([key, label]) =>
         `<label><input type="radio" name="gs-os" value="${key}" ${os === key ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div>
@@ -549,14 +764,14 @@ export async function gitLab({ app, params, show, api, safe, notify, openDialog,
           <div class="gs-verify"><button type="button" class="primary" id="gs-verify">Verify my GitHub setup</button></div><div id="gs-result" aria-live="polite"></div>`)}
       </ol>`)
     const persist = patch => { Object.assign(saved, patch); localStorage.setItem('git-setup', JSON.stringify(saved)) }
-    for (const option of app.querySelectorAll('[name="gs-os"]')) option.addEventListener('change', () => { persist({ os: option.value }); setup() })
-    app.querySelector('#gs-email').addEventListener('change', event => { persist({ email: event.target.value.trim() }); setup() })
-    app.querySelector('#gs-username').addEventListener('change', event => { persist({ username: event.target.value.trim().replace(/^@/, '') }); setup() })
-    app.dataset.copyBound = '1'
+    for (const option of app.querySelectorAll('[name="gs-os"]')) option.addEventListener('change', () => { persist({ os: option.value }); setup(tabs) })
+    app.querySelector('#gs-email').addEventListener('change', event => { persist({ email: event.target.value.trim() }); setup(tabs) })
+    app.querySelector('#gs-username').addEventListener('change', event => { persist({ username: event.target.value.trim().replace(/^@/, '') }); setup(tabs) })
     for (const box of app.querySelectorAll('[data-step]')) box.addEventListener('change', () => persist({ done: { ...saved.done, [box.dataset.step]: box.checked } }))
-    if (!app.dataset.copyBound) app.addEventListener('click', async event => {
-      const copy = event.target.closest('[data-copy]')
-      if (copy) { await navigator.clipboard.writeText(copy.dataset.copy).catch(() => {}); copy.textContent = 'Copied ✓'; setTimeout(() => { copy.textContent = 'Copy' }, 1500) }
+    for (const copy of app.querySelectorAll('[data-copy]')) copy.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(copy.dataset.copy).catch(() => {})
+      copy.textContent = 'Copied ✓'
+      setTimeout(() => { copy.textContent = 'Copy' }, 1500)
     })
     app.querySelector('#gs-verify').addEventListener('click', async event => {
       const username = app.querySelector('#gs-username').value.trim().replace(/^@/, '')
@@ -572,7 +787,11 @@ export async function gitLab({ app, params, show, api, safe, notify, openDialog,
           ${row(check.commit, `First commit${check.message ? `: “${safe(check.message)}”` : ''}`, 'Commit and push README.md (step 5).')}</ul>
           ${check.verified ? '<p class="gs-done">🎉 Your computer is connected to GitHub and you pushed your first commit!</p>' : ''}`
         persist({ username })
-        if (check.verified) { notify('GitHub connected! 🎉'); setTimeout(setup, 1800) }
+        if (check.verified) {
+          notify('GitHub connected! 🎉')
+          progress.github_verified_at = new Date().toISOString(); progress.github_username = username
+          setTimeout(() => setup(tabs), 1800)
+        }
       } catch (error) { result.innerHTML = `<p class="error">${safe(error.message)}</p>` }
       finally { event.target.disabled = false }
     })
@@ -580,4 +799,4 @@ export async function gitLab({ app, params, show, api, safe, notify, openDialog,
 }
 
 // Exposed for tests.
-export const gitQuest = { run, LEVELS, freshRepo, Git }
+export const gitQuest = { run, LEVELS, WORLDS, freshRepo, Git, shape, targetOf, levelDone, graphSvg, stageView, script }

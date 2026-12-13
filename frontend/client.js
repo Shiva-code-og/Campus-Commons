@@ -51,7 +51,7 @@ function workspaceNavigation() {
     ['Personal', [['messages', 'Messages'], ['notifications', 'Updates'], ['saved', 'Saved'], ['profile', 'Profile']]],
     ...(session.moderator ? [['Admin', [['moderation', 'Moderation']]]] : []),
   ]
-  const active = { edit: 'profile', team: 'projects' }[page] || page
+  const active = { edit: 'profile', team: 'projects', 'git-quest': 'git-lab' }[page] || page
   const section = groups.find(([, links]) => links.some(([key]) => key === active))
   const label = section?.[1].find(([key]) => key === active)?.[1] || 'AI settings'
   const brand = document.querySelector('.brand')
@@ -1024,9 +1024,9 @@ try {
       const { campuses } = await import('/campuses-client.js')
       await campuses({app,params,show,api,safe,part,submit,openDialog,modal,notify})
     }
-    else if (page === 'git-lab') {
+    else if (page === 'git-lab' || page === 'git-quest') {
       const { gitLab } = await import('/git-lab-client.js')
-      await gitLab({app,params,show,api,safe,notify,openDialog,session})
+      await gitLab({app,params,page,show,api,safe,notify,session})
     }
     else if (page === 'pilot') {
       const { pilot } = await import('/pilot-client.js')

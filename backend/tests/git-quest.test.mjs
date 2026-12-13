@@ -1,50 +1,61 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { gitQuest } from '../../frontend/git-lab-client.js'
+import { gitQuestLevels } from '../git-lab.mjs'
 
-const { run, LEVELS } = gitQuest
-const play = (level, commands) => {
-  const state = level.start()
-  const outputs = commands.map(command => run(state, command))
-  return { state, outputs }
-}
+const { run, LEVELS, shape, targetOf, levelDone, graphSvg, stageView, script } = gitQuest
 
-test('every Git Quest level can be finished with its own hints', () => {
-  for (const level of LEVELS) {
-    const { state, outputs } = play(level, level.hints)
-    assert.equal(level.done(state), true, `${level.id} not complete after hints:\n${outputs.join('\n---\n')}`)
+test('server and game agree on level ids', () => {
+  assert.deepEqual(LEVELS.map(level => level.id), gitQuestLevels)
+})
+
+test('every lesson can be finished by following its steps, and each step is detected', () => {
+  for (const level of LEVELS.filter(item => item.type === 'lesson')) {
+    const state = level.start()
+    let step = 0
+    for (const item of level.steps) {
+      run(state, item.try)
+      assert.equal(item.check(state, item.try), true, `${level.id}: step "${item.try}" not detected`)
+      step++
+    }
+    assert.equal(levelDone(level, state, step), true, level.id)
   }
 })
 
-test('Git Quest behaves like real git for common mistakes', () => {
-  const [identity, init, firstCommit, , , , remote, , rejected, conflict] = LEVELS
-  assert.equal(identity.done(play(identity, ['git status']).state), false)
-  assert.match(play(identity, ['git status']).outputs[0], /not a git repository/)
+test('every challenge starts unsolved and its solution reaches the goal tree', () => {
+  for (const level of LEVELS.filter(item => item.type === 'challenge')) {
+    const start = level.start()
+    assert.equal(levelDone(level, start, 0), false, `${level.id} is already solved at the start`)
+    const solved = script(level.start(), level.solution)
+    assert.equal(levelDone(level, solved, 0), true, `${level.id} solution does not reach the goal`)
+    assert.match(graphSvg(solved), /<svg class="gv-graph"/)
+    assert.match(stageView(solved), /Repository/)
+  }
+})
 
-  // Committing without telling git who you are.
-  const anon = play(init, [])
-  anon.state.config = {}
-  run(anon.state, 'git init'); run(anon.state, 'git add .')
-  assert.match(run(anon.state, 'git commit -m "x"'), /Author identity unknown/)
+test('challenges accept any correct commands, not just the listed ones', () => {
+  const feature = LEVELS.find(level => level.id === 'c-feature')
+  const state = script(feature.start(), ['git branch login', 'git switch login', 'touch a.txt', 'git add a.txt', 'git commit -m "anything"', 'echo x > b.txt', 'git add .', 'git commit -m "whatever"'])
+  assert.equal(levelDone(feature, state, 0), true)
+  // Wrong branch name does not match.
+  const wrong = script(feature.start(), ['git switch -c signin', 'touch a', 'git add .', 'git commit -m a', 'touch b', 'git add .', 'git commit -m b'])
+  assert.equal(levelDone(feature, wrong, 0), false)
+  // Dirty tree fails requireClean challenges.
+  const three = LEVELS.find(level => level.id === 'c-three')
+  const dirty = script(three.start(), [...three.solution, 'echo oops > extra.txt'])
+  assert.equal(levelDone(three, dirty, 0), false)
+  assert.notEqual(shape(targetOf(three)), shape(three.start()))
+})
 
-  // status explains staged / untracked; nothing to commit before add.
-  const first = play(firstCommit, ['git status', 'git commit -m "too early"'])
-  assert.match(first.outputs[0], /Untracked files/)
-  assert.match(first.outputs[1], /nothing to commit/)
-  assert.equal(firstCommit.done(first.state), false)
-
-  // Push needs a remote.
-  assert.match(play(remote, ['git push']).outputs[0], /No configured push destination/)
-
-  // Rejected push until you pull.
-  const reject = play(rejected, ['git push'])
-  assert.match(reject.outputs[0], /rejected/)
-  assert.equal(rejected.done(reject.state), false)
-
-  // Conflict markers block the commit until resolved.
-  const conflicted = play(conflict, ['git merge priya', 'git add index.html', 'git commit -m "oops"'])
-  assert.match(conflicted.outputs[0], /CONFLICT/)
-  assert.match(conflicted.outputs[2], /unmerged files/)
-  assert.equal(conflict.done(conflicted.state), false)
-  assert.match(run(conflicted.state, 'cat index.html'), /<<<<<<< HEAD/)
+test('the simulated git explains common mistakes', () => {
+  const state = LEVELS[0].start()
+  assert.match(run(state, 'git status'), /not a git repository/)
+  run(state, 'git init'); run(state, 'git add .')
+  assert.match(run(state, 'git commit -m "x"'), /Author identity unknown/)
+  const sync = LEVELS.find(level => level.id === 'c-sync').start()
+  assert.match(run(sync, 'git push'), /rejected/)
+  const conflict = LEVELS.find(level => level.id === 'l-conflict').start()
+  assert.match(run(conflict, 'git merge priya'), /CONFLICT/)
+  run(conflict, 'git add index.html')
+  assert.match(run(conflict, 'git commit -m "oops"'), /unmerged files/)
 })

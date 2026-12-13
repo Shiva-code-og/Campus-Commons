@@ -1,5 +1,7 @@
 // Git Lab API: save Git Quest levels and verify a student's real GitHub setup using GitHub's public API.
-export const gitQuestLevels = ['identity', 'init', 'first-commit', 'history', 'branch', 'merge', 'remote', 'pull', 'rejected', 'conflict']
+// Must match the level ids in frontend/git-lab-client.js (a test checks this).
+export const gitQuestLevels = ['l-config', 'l-init', 'l-add', 'l-commit', 'c-three', 'l-log', 'l-diff', 'l-restore', 'c-undo',
+  'l-branch', 'l-switch', 'l-merge-ff', 'l-merge', 'c-feature', 'c-two', 'l-remote', 'l-push', 'l-pull', 'c-sync', 'l-conflict', 'c-conflict']
 export const practiceRepo = 'git-quest'
 
 async function github(path, env) {
