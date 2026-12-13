@@ -88,7 +88,7 @@ const contentTypes = new Map([
   ...['icon-192.png', 'icon-512.png', 'maskable-512.png', 'apple-touch-icon.png'].map(icon => ['/icons/' + icon, 'image/png']),
   ['/vendor/inter-latin.woff2', 'font/woff2'],
   ['/vendor/manrope-latin.woff2', 'font/woff2'],
-  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js'].map(file => ['/' + file, 'text/javascript']),
+  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'git-lab-client.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js'].map(file => ['/' + file, 'text/javascript']),
 ])
 const staticAssets = new Map()
 for (const [path, type] of serveFrontend ? contentTypes : []) {
@@ -215,6 +215,7 @@ async function handle(req) {
     OPPORTUNITY_ADMIN_IDS: process.env.OPPORTUNITY_ADMIN_IDS,
     COMMUNITY_ADMIN_IDS: process.env.COMMUNITY_ADMIN_IDS,
     GIPHY_API_KEY: process.env.GIPHY_API_KEY,
+    OPPORTUNITY_GITHUB_TOKEN: process.env.GITHUB_TOKEN || process.env.OPPORTUNITY_GITHUB_TOKEN,
     PLATFORM_ADMIN_IDS: process.env.PLATFORM_ADMIN_IDS,
     signupOpen,
     WORKSPACE_STORAGE: storage,

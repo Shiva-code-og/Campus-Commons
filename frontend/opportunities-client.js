@@ -29,17 +29,21 @@ export async function opportunities({app,params,show,api,safe,part,submit,openDi
     submit(modal.querySelector('form'), data => callback(payload(data)))
   }
   function summary(listing) {
-    const pay = listing.stipend===null ? '' : ` · ${safe(listing.currency)} ${safe(Number(listing.stipend).toLocaleString())}`
-    return `<article class="panel opportunity-listing"><div class="heading"><div><span class="badge">${safe(listing.category)}</span>
-      <h2><a href="${route('listing',listing.id)}">${safe(listing.title)}</a></h2><p class="muted">${safe(listing.organization)}
-      ${listing.work_mode ? ' · '+safe(listing.work_mode) : ''}${pay}</p></div>${link(route('listing',listing.id),'View listing')}</div>
-      <p class="preserve">${safe(listing.description.length>260 ? listing.description.slice(0,258)+'…' : listing.description)}</p>
-      <div class="chips">${listing.deadline ? `<span class="badge">Apply by ${drawDate(listing.deadline)}</span>` : ''}
-        ${listing.status!=='published' ? `<span class="badge">${safe(listing.status)}</span>` : ''}
-        ${listing.match?.eligibility===false ? '<span class="badge">Academic year outside listed requirements</span>' :
-        listing.match?.hasProfileSignals ? `<span class="badge">${listing.match.score}% profile match</span>` : ''}</div></article>`
+    const pay = listing.stipend===null ? '' : `${safe(listing.currency)} ${safe(Number(listing.stipend).toLocaleString())}`
+    const days = listing.deadline ? Math.ceil((new Date(String(listing.deadline).slice(0,10)+'T23:59:59') - Date.now()) / 864e5) : null
+    const due = days === null ? '' : days < 0 ? 'Closed' : days === 0 ? 'Closes today' : days <= 7 ? `${days} day${days===1?'':'s'} left` : `Apply by ${drawDate(listing.deadline)}`
+    const meta = [listing.work_mode, listing.location].filter(Boolean).map(safe).join(' · ')
+    return `<a class="opp-card" href="${route('listing',listing.id)}">
+      <div class="opp-top"><span class="opp-logo" aria-hidden="true">${safe((listing.organization || '?').trim()[0].toUpperCase())}</span>
+        <div class="opp-who"><strong>${safe(listing.title)}</strong><small>${safe(listing.organization)}</small></div></div>
+      <div class="opp-meta">${meta ? `<span>${meta}</span>` : ''}${pay ? `<span class="opp-pay">${pay}/mo</span>` : ''}</div>
+      <p class="opp-desc">${safe(listing.description)}</p>
+      <div class="opp-foot"><span class="opp-cat">${safe(listing.category)}</span>
+        ${due ? `<span class="opp-due${days !== null && days <= 7 ? ' is-soon' : ''}">${due}</span>` : ''}
+        ${listing.status!=='published' ? `<span class="opp-cat">${safe(listing.status)}</span>` : ''}
+        ${listing.match?.hasProfileSignals && listing.match?.eligibility!==false ? `<span class="opp-match">${listing.match.score}% match</span>` : ''}</div></a>`
   }
-  function list(items,message) { return items.length ? items.map(summary).join('') : empty(message) }
+  function list(items,message) { return items.length ? `<div class="opp-grid">${items.map(summary).join('')}</div>` : empty(message) }
   function toBrowse(filters) {
     const query = new URLSearchParams({page:'opportunities'})
     for(const [key,value] of Object.entries(filters)) if (value!==null && value!==undefined && value!=='') query.set(key,value)

@@ -21,6 +21,7 @@ let noticeTimer
 let realtime
 
 const navIcons = {
+  'git-lab': 'M6 3v12 M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 9a9 9 0 0 1-9 9',
   moderation: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4',
   feed: 'M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h5',
   people: 'M21 21l-5-5 M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0',
@@ -46,7 +47,7 @@ function navIcon(key) {
 function workspaceNavigation() {
   const groups = [
     ['Community', [['feed', 'Feed'], ['people', 'Discover'], ['campuses', 'Campuses'], ['network', 'Network'], ['pilot', 'Campus pilot']]],
-    ['Build', [['projects', 'Projects'], ['workspaces', 'Workspaces'], ['hackathons', 'Hackathons'], ['opportunities', 'Opportunities'], ['matching', 'Matching'], ['growth', 'Growth']]],
+    ['Build', [['projects', 'Projects'], ['workspaces', 'Workspaces'], ['hackathons', 'Hackathons'], ['opportunities', 'Opportunities'], ['matching', 'Matching'], ['git-lab', 'Git Lab'], ['growth', 'Growth']]],
     ['Personal', [['messages', 'Messages'], ['notifications', 'Updates'], ['saved', 'Saved'], ['profile', 'Profile']]],
     ...(session.moderator ? [['Admin', [['moderation', 'Moderation']]]] : []),
   ]
@@ -1022,6 +1023,10 @@ try {
     else if (page === 'campuses') {
       const { campuses } = await import('/campuses-client.js')
       await campuses({app,params,show,api,safe,part,submit,openDialog,modal,notify})
+    }
+    else if (page === 'git-lab') {
+      const { gitLab } = await import('/git-lab-client.js')
+      await gitLab({app,params,show,api,safe,notify,openDialog,session})
     }
     else if (page === 'pilot') {
       const { pilot } = await import('/pilot-client.js')

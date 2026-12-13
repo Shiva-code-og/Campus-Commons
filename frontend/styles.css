@@ -1225,3 +1225,117 @@ dialog:has(.composer) { width: min(640px, calc(100% - 32px)); }
 .ios-steps { display: grid; gap: 12px; padding-left: 1.2em; margin: 0 0 12px; line-height: 1.5; }
 .ios-share { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: .8rem; }
 @media (min-width: 761px) and (pointer: fine) { .install-banner { display: none; } }
+
+/* ---------- Compact opportunity cards ---------- */
+.opp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.opp-card { display: grid; gap: 8px; align-content: start; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+  color: var(--ink); text-decoration: none; box-shadow: var(--shadow-sm); transition: border-color .15s, box-shadow .2s var(--ease), transform .2s var(--ease); }
+.opp-card:hover { border-color: var(--accent-line); box-shadow: var(--shadow-md); transform: translateY(-2px); }
+.opp-top { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.opp-logo { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
+.opp-who { display: grid; min-width: 0; }
+.opp-who strong { font-size: .95rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.opp-who small { color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opp-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: .78rem; color: var(--muted); text-transform: capitalize; }
+.opp-pay { color: #1f7a4d; font-weight: 700; text-transform: none; }
+.opp-desc { margin: 0; font-size: .84rem; line-height: 1.45; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+.opp-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.opp-cat, .opp-due, .opp-match { padding: 2px 8px; border-radius: 999px; font-size: .72rem; font-weight: 650; background: var(--raised); color: var(--muted); }
+.opp-due.is-soon { background: #fdecee; color: #a01e32; }
+.opp-match { background: var(--accent-soft); color: var(--accent); }
+@media (max-width: 620px) { .opp-grid { grid-template-columns: 1fr; gap: 10px; } }
+
+/* ---------- Git Lab: Git Quest ---------- */
+.gq { display: grid; grid-template-columns: 230px minmax(0, 1fr) 260px; gap: 14px; align-items: start; }
+.gq-levels { padding: 14px; position: sticky; top: 12px; }
+.gq-score { display: flex; align-items: baseline; gap: 6px; }
+.gq-score b { font-family: "Manrope", sans-serif; font-size: 1.8rem; color: var(--accent); }
+.gq-score small { margin-left: auto; color: var(--muted); font-size: .8rem; }
+.gq-bar { height: 6px; border-radius: 3px; background: var(--raised); margin: 8px 0 12px; overflow: hidden; }
+.gq-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), #8b5cf6); transition: width .4s var(--ease); }
+.gq-levels ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.gq-levels button { width: 100%; justify-content: flex-start; gap: 10px; min-height: 38px; padding: 4px 8px; border: 0; background: none; font-size: .86rem; font-weight: 600; text-align: left; }
+.gq-levels button[aria-current] { background: var(--accent-soft); color: var(--accent); }
+.gq-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: .72rem; background: var(--raised); color: var(--muted); }
+.gq-levels button[aria-current] .gq-dot { background: var(--accent); color: #fff; }
+.gq-main { display: grid; gap: 12px; min-width: 0; }
+.gq-brief { padding: 16px 18px; }
+.gq-brief-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gq-brief h2 { margin: 0; }
+.gq-brief p { margin: 8px 0; }
+.gq-goal { padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--ink); }
+.gq-brief .actions button { min-height: 34px; padding: .25rem .8rem; font-size: .84rem; }
+.gq-hints { margin: 10px 0 0; padding-left: 1.2em; display: grid; gap: 6px; font-size: .88rem; }
+.gq-hints[hidden] { display: none; }
+.gq-hints button { min-height: 26px; padding: 0 8px; font-size: .75rem; margin-left: 6px; }
+.gq-terminal { border-radius: 14px; overflow: hidden; background: #0f1222; color: #d6dcf5; box-shadow: var(--shadow-md); font-family: ui-monospace, "Cascadia Code", Consolas, monospace; cursor: text; }
+.gq-term-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: #1a1e33; font-size: .75rem; color: #8b93b8; }
+.gq-term-bar i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+.gq-term-bar i:nth-child(2) { background: #febc2e; } .gq-term-bar i:nth-child(3) { background: #28c840; }
+.gq-term-bar span { margin-left: 8px; }
+.gq-output { height: 300px; overflow-y: auto; padding: 12px 14px 4px; font-size: .84rem; }
+.gq-output pre { margin: 0 0 6px; white-space: pre-wrap; word-break: break-word; font: inherit; line-height: 1.5; }
+.gq-cmd { color: #ffffff; font-weight: 600; }
+.gq-muted { color: #8b93b8; }
+.gq-g { color: #4ade80; } .gq-r { color: #f87171; } .gq-y { color: #facc15; }
+.gq-input { display: flex; align-items: center; gap: 8px; padding: 8px 14px 12px; }
+.gq-prompt { color: #7c8cff; white-space: nowrap; font-size: .84rem; }
+.gq-branch { color: #4ade80; }
+.gq-input input { flex: 1; min-width: 0; background: transparent !important; border: 0 !important; color: #fff !important; font: inherit; font-size: 16px; padding: 4px 0; box-shadow: none !important; }
+.gq-success { display: flex; align-items: center; gap: 14px; border-color: #86efac; background: linear-gradient(120deg, #ecfdf3, var(--surface)); animation: page-in .35s var(--ease) both; }
+.gq-success[hidden] { display: none; }
+.gq-success h3 { margin: 0 0 2px; } .gq-success p { margin: 0; }
+.gq-success > div:nth-child(2) { flex: 1; }
+.gq-win { font-size: 2rem; }
+.gq-repo { padding: 14px; position: sticky; top: 12px; font-size: .86rem; }
+.gq-repo h3 { margin: 12px 0 6px; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.gq-repo h3:first-child { margin-top: 0; }
+.gq-files, .gq-commits { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.gq-files li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 8px; background: var(--raised); }
+.gq-files small { font-size: .7rem; font-weight: 700; }
+.gq-files .gq-g { color: #15803d; } .gq-files .gq-r { color: #b91c1c; } .gq-files .gq-y { color: #a16207; }
+.gq-commits li { padding: 6px 8px; border-left: 2px solid var(--accent-line); display: grid; gap: 2px; }
+.gq-commits code { color: var(--accent); font-size: .75rem; }
+.gq-tag { display: inline-block; width: fit-content; padding: 1px 7px; border-radius: 999px; font-size: .7rem; font-weight: 700; background: var(--raised); color: var(--muted); margin-right: 4px; }
+.gq-tag.is-head { background: var(--accent); color: #fff; }
+.gq-tag.is-remote { background: #ecfdf3; color: #15803d; }
+@media (max-width: 1180px) { .gq { grid-template-columns: 200px minmax(0, 1fr); } .gq-repo { grid-column: 1 / -1; position: static; } }
+@media (max-width: 760px) {
+  .gq { grid-template-columns: 1fr; }
+  .gq-levels { position: static; }
+  .gq-levels ol { display: flex; overflow-x: auto; gap: 6px; }
+  .gq-levels li { flex: none; }
+  .gq-levels button { white-space: nowrap; border: 1px solid var(--border); border-radius: 999px; }
+  .gq-output { height: 240px; }
+}
+
+/* ---------- Git Lab: real setup ---------- */
+.gs-os { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.gs-os label { cursor: pointer; position: relative; }
+.gs-os input { position: absolute; opacity: 0; }
+.gs-os span { display: block; padding: 8px 14px; border: 1px solid var(--border); border-radius: 999px; font-weight: 650; font-size: .9rem; }
+.gs-os input:checked + span { background: var(--primary); border-color: var(--primary); color: #fff; }
+.gs-os input:focus-visible + span { outline: 2px solid var(--accent); }
+.gs-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.gs-step { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; }
+.gs-step h3 { margin: 6px 0 8px; }
+.gs-step p { margin: 6px 0; }
+.gs-check { position: relative; cursor: pointer; }
+.gs-check input { position: absolute; opacity: 0; }
+.gs-check span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--border-strong); font-weight: 800; color: var(--muted); }
+.gs-check input:checked + span { background: #16a34a; border-color: #16a34a; color: transparent; }
+.gs-check input:checked + span::after { content: "✓"; color: #fff; position: absolute; }
+.gs-code { position: relative; margin: 8px 0; }
+.gs-code pre { margin: 0; padding: 12px 70px 12px 14px; border-radius: 10px; background: #0f1222; color: #d6dcf5; font-family: ui-monospace, Consolas, monospace; font-size: .84rem; white-space: pre-wrap; word-break: break-all; }
+.gs-copy { position: absolute; top: 8px; right: 8px; min-height: 28px !important; padding: 0 10px !important; font-size: .75rem !important; background: #1f2440 !important; border-color: #2d3358 !important; color: #fff !important; }
+.gs-alt summary { cursor: pointer; color: var(--accent); font-weight: 650; font-size: .9rem; margin-top: 8px; }
+.gs-results { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; }
+.gs-results li { padding: 8px 10px; border-radius: 10px; background: var(--raised); display: grid; }
+.gs-results li.ok { background: #ecfdf3; } .gs-results li.bad { background: #fdecee; }
+.gs-results small { color: var(--muted); }
+.gs-done { margin: 10px 0 0; font-weight: 700; color: #15803d; }
+.gs-verified { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; border-color: #86efac; background: #ecfdf3; font-size: 1.4rem; }
+.gs-verified p { margin: 0; font-size: .9rem; }
+.gs-verified b { font-size: 1rem; }
+.gq > *, .gq-main > * { min-width: 0; }
+@media (max-width: 760px) { .gq-levels { overflow: hidden; } .gq-levels ol { padding-bottom: 4px; scrollbar-width: none; } .gq-success { flex-wrap: wrap; } .gq-success .primary, .gq-success .button { width: 100%; } }

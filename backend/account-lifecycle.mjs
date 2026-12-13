@@ -34,7 +34,7 @@ export async function deleteAccount(db, student) {
     for (const table of ['team_requests', 'workspace_meeting_rsvps', 'workspace_channel_members', 'reactions', 'message_reactions', 'message_reads',
       'notification_preferences', 'notification_delivery', 'saved_opportunities', 'opportunity_alerts', 'opportunity_feedback', 'application_history',
       'applications', 'student_goals', 'growth_preferences', 'growth_interactions', 'campus_answer_feedback', 'mentor_profiles', 'push_subscriptions',
-      'product_events', 'pilot_goals', 'student_feedback', 'ambassador_applications', 'challenge_participants', 'campus_club_members', 'campus_memberships']) {
+      'product_events', 'git_lab_progress', 'pilot_goals', 'student_feedback', 'ambassador_applications', 'challenge_participants', 'campus_club_members', 'campus_memberships']) {
       await run(`DELETE FROM ${table} WHERE ${mine}`, student)
     }
     await run('DELETE FROM recommendation_feedback WHERE student=? OR candidate=?', student, student)
