@@ -126,9 +126,10 @@ export function createScreen(scene, { width = 8.4, height = 3.5, at = new THREE.
     let cx = x, cy = y + 30
     ctx.font = '600 19px ui-monospace, Consolas, monospace'; ctx.textBaseline = 'middle'
     if (!items.length) { ctx.fillStyle = '#4c5870'; ctx.fillText(empty, x, cy + 14) }
-    for (const [text, c] of items) {
+    for (const [index, [text, c]] of items.entries()) {
       const tw = ctx.measureText(text).width + 22
       if (cx + tw > x + w) { cx = x; cy += 36 }
+      if (cy > y + 66) { ctx.fillStyle = C.dim; ctx.fillText(`+${items.length - index} more`, cx, cy + 14); break }
       ctx.fillStyle = (c || color) + '33'; ctx.strokeStyle = c || color; ctx.lineWidth = 2
       ctx.beginPath(); ctx.roundRect(cx, cy, tw, 28, 8); ctx.fill(); ctx.stroke()
       ctx.fillStyle = C.ink; ctx.fillText(text, cx + 11, cy + 15)
@@ -181,7 +182,7 @@ export function createScreen(scene, { width = 8.4, height = 3.5, at = new THREE.
   // Redraws run at most 30 times a second and stop as soon as nothing moves; a finished banner gets one last redraw.
   let idle = 0, clock = 0, bannerShown = false
   return {
-    canvas,
+    canvas, group,
     // model: { state, goal (or null), title, areas: { working, staged, last } as [text, colour?] lists, matches }
     show(next, message) {
       if (model && next.title !== model.title) shown.clear()

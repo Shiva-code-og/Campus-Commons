@@ -155,7 +155,10 @@ function run(state, line) {
   }
   if (sub === 'restore') {
     const staged = rest.includes('--staged')
-    for (const name of rest.filter(token => !token.startsWith('--'))) {
+    const named = rest.filter(token => !token.startsWith('--'))
+    // "git restore ." means every tracked file (untracked files are left alone, as in real Git).
+    const targets = named.includes('.') ? [...new Set([...Object.keys(state.index), ...Object.keys(git.headTree())])] : named
+    for (const name of targets) {
       const head = git.headTree()
       if (staged) { if (name in head) state.index[name] = head[name]; else delete state.index[name] }
       else if (name in state.index) state.files[name] = state.index[name]

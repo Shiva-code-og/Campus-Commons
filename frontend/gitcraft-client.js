@@ -46,6 +46,8 @@ export async function gitcraft({ params, show, safe, api, notify }) {
           <div><input id="gc-edit-input" maxlength="60" autocomplete="off" spellcheck="false"><button class="primary" type="submit">Set</button></div>
           <small>Enter to set · Esc to cancel. Values stay in this practice lab only.</small>
         </form>
+        <div class="gc-modal" id="gc-book" hidden><article class="gc-book-card" id="gc-book-card" tabindex="-1"></article></div>
+        <div class="gc-flash" id="gc-flash" hidden></div>
         <div class="gc-modal gc-tv" id="gc-tv" hidden><div class="gc-tv-card"><header><b>Big screen</b><span>What Git is doing right now · G or Esc to close</span><button type="button" id="gc-tv-close">✕</button></header><div id="gc-tv-slot"></div></div></div>
         <div class="gc-modal" id="gc-menu" hidden><div class="gc-menu-card"><header><b>Levels</b><button type="button" id="gc-menu-close">✕</button></header><div id="gc-menu-list"></div></div></div>
         <div class="gc-modal" id="gc-done" hidden><div class="gc-done-card"><b>Level complete!</b><p id="gc-done-text"></p>
@@ -64,7 +66,7 @@ export async function gitcraft({ params, show, safe, api, notify }) {
   let historyIndex = 0
   const canvas = () => screen.querySelector('canvas')
   const capture = () => { canvas()?.focus({ preventScroll: true }); canvas()?.requestPointerLock?.()?.catch?.(() => {}) }
-  const overlayOpen = () => editing !== null || !$('gc-menu').hidden || !$('gc-done').hidden || !$('gc-term-form').hidden || !$('gc-tv').hidden
+  const overlayOpen = () => editing !== null || !$('gc-book').hidden || !$('gc-menu').hidden || !$('gc-done').hidden || !$('gc-term-form').hidden || !$('gc-tv').hidden
   const colour = text => safe(text).replace(/&lt;(\/?)([gry])&gt;/g, (match, close, kind) => close ? '</span>' : `<span class="t-${kind}">`)
   const xpOf = type => type === 'lesson' ? 50 : 100
   const updateXp = () => setText('gc-xp', levels.filter(level => done.has(level.id)).reduce((total, level) => total + xpOf(level.type), 0) + ' XP')
@@ -81,6 +83,30 @@ export async function gitcraft({ params, show, safe, api, notify }) {
     $('gc-menu-list').innerHTML = worlds.map((world, w) => `<section><h3>World ${w + 1} · ${safe(world)}</h3><ol>${levels.filter(level => level.world === world).map(level =>
       `<li><button type="button" data-level="${level.id}" class="${level.id === current ? 'is-current' : ''}"><span>${done.has(level.id) ? '✓' : level.type === 'lesson' ? '📘' : '🎯'}</span>${safe(level.title)}<small>${level.type === 'lesson' ? 'Lesson' : 'Challenge'}</small></button></li>`).join('')}</ol></section>`).join('')
   }
+  // The guide book: the task in plain words, each word of the command explained, and the solution on request.
+  function openBook(book) {
+    const words = book.current ? `<section class="gc-book-now"><small>Your task now</small><code>${safe(book.current.command)}</code>
+      <ul class="gc-words">${book.current.words.map(w => `<li><b>${safe(w.word)}</b><span>${safe(w.meaning)}</span></li>`).join('')}</ul>
+      <button type="button" class="primary" data-fill="${safe(book.current.command)}">Type it in the terminal</button></section>` : ''
+    const steps = book.steps?.length ? `<h3>Steps</h3><ol class="gc-book-steps">${book.steps.map(s => `<li class="${s.done ? 'is-done' : s.current ? 'is-current' : ''}"><code>${safe(s.command)}</code></li>`).join('')}</ol>` : ''
+    const quests = book.quests ? `<h3>Experiments</h3><ol class="gc-book-quests">${book.quests.map(q => `<li class="${q.done ? 'is-done' : ''}"><b>${q.done ? '✓ ' : ''}${safe(q.title)}</b><ul>${q.how.map(h => `<li>${/^git /.test(h) ? `<code>${safe(h)}</code>` : safe(h)}</li>`).join('')}</ul></li>`).join('')}</ol>` : ''
+    const solution = book.solution ? `<details class="gc-book-solution"${book.finished ? ' open' : ''}><summary>${book.kind === 'challenge' ? 'Stuck? Show the solution' : 'Show all the commands'}</summary>
+      <ol>${book.solution.map(line => `<li><code>${safe(line)}</code> <button type="button" data-fill="${safe(line)}">Use</button></li>`).join('')}</ol></details>` : ''
+    $('gc-book-card').innerHTML = `<header><div><small>📖 ${safe(book.world)}</small><h2>${safe(book.title)}</h2></div><button type="button" id="gc-book-close">✕</button></header>
+      ${book.intro.map(p => `<p>${safe(p)}</p>`).join('')}${words}${steps}${quests}${solution}
+      <h3>How to play</h3><ul class="gc-book-how">${book.how.map(h => `<li>${safe(h)}</li>`).join('')}</ul>
+      <p class="gc-book-foot">B opens this book any time · Esc closes it</p>`
+    $('gc-book').hidden = false; $('gc-start').hidden = true
+    if (document.pointerLockElement) document.exitPointerLock()
+    $('gc-book-card').focus()
+  }
+  function closeBook() { $('gc-book').hidden = true; capture() }
+  $('gc-book').addEventListener('click', event => {
+    if (event.target.id === 'gc-book-close' || event.target === $('gc-book')) return closeBook()
+    const fill = event.target.closest('[data-fill]')
+    if (fill) { $('gc-book').hidden = true; openTerminal(); $('gc-term-input').value = fill.dataset.fill }
+  })
+  $('gc-book').addEventListener('keydown', event => { if (event.key === 'Escape' || event.key === 'b' || event.key === 'B') { event.preventDefault(); closeBook() } })
   function openScreen() {
     if (!game) return
     $('gc-tv-slot').append(game.screenCanvas)
@@ -96,7 +122,7 @@ export async function gitcraft({ params, show, safe, api, notify }) {
     if (event.type === 'levels') { levels = event.levels; updateXp() }
     if (event.type === 'level') { current = event.id; $('gc-done').hidden = true; history.length = 0; termLine(`<p class="t-dim">— ${safe(levels.find(level => level.id === event.id)?.title || '')} —</p>`) }
     if (event.type === 'objective') {
-      setText('gc-world', `${event.world} · ${event.kind === 'lesson' ? 'Lesson' : 'Challenge'} ${event.index + 1}/${event.total}`)
+      setText('gc-world', `${event.world} · ${event.kind === 'lesson' ? 'Lesson' : event.kind === 'garden' ? 'Experiment' : 'Challenge'} ${event.index + 1}/${event.total}`)
       setText('gc-title', event.title)
       $('gc-steps').innerHTML = event.steps.map(step => `<li class="${step.done ? 'is-done' : step.current ? 'is-current' : ''}"><span aria-hidden="true"></span><code>${safe(step.text)}</code></li>`).join('')
       setText('gc-objective-detail', event.detail || '')
@@ -127,6 +153,11 @@ export async function gitcraft({ params, show, safe, api, notify }) {
     if (event.type === 'terminal') openTerminal()
     if (event.type === 'menu') openMenu()
     if (event.type === 'screen') openScreen()
+    if (event.type === 'book') openBook(event)
+    if (event.type === 'flash' || event.type === 'fade') {
+      const flash = $('gc-flash'); flash.className = 'gc-flash is-' + event.type; flash.hidden = false
+      setTimeout(() => { flash.hidden = true }, event.type === 'fade' ? 500 : 700)
+    }
     if (event.type === 'edit') {
       editing = event.index
       $('gc-start').hidden = true

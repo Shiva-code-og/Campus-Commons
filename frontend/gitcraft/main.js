@@ -14,6 +14,8 @@ import { paletteFor } from './circuit.js'
 import { createRepoView } from './repoview.js'
 import { createScreen, areasOf } from './screen.js'
 import { createSound } from './sound.js'
+import { createGarden, BLOCKS, fileOf, starterFiles } from './garden.js'
+import { labBook, gardenBook, GARDEN_QUESTS } from './book.js'
 import { gitQuest, WORLDS } from '../git-lab-client.js'
 import { loadModel, createGitto, createCore, createCircuits, createGreenery, fallback, identityScreen, monitorScreen } from './props.js'
 
@@ -204,10 +206,11 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   const sound = createSound()
   const { shape } = gitQuest
   let goalState = null
-  const showScreen = message => screen.show({ state, goal: goalState, title: level.title, areas: areasOf(state, Git),
-    matches: Boolean(goalState) && shape(state) === shape(goalState) }, message)
+  const showScreen = message => location === 'garden'
+    ? screen.show({ state: gardenState, goal: null, title: 'Reality Garden', areas: areasOf(gardenState, Git), matches: false }, message)
+    : screen.show({ state, goal: goalState, title: level.title, areas: areasOf(state, Git), matches: Boolean(goalState) && shape(state) === shape(goalState) }, message)
   // A one-line headline for what a command just did, shown on the big screen.
-  function headline(prev) {
+  function headline(prev, state) {
     const fresh = Object.keys(state.commits).filter(id => !(id in prev.commits))
     const index = id => 'C' + Object.keys(state.commits).indexOf(id)
     if (!prev.initialized && state.initialized) return 'Repository created: .git is ready'
@@ -235,10 +238,17 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     if (level.type === 'lesson') return paletteFor([level.steps[Math.min(step, level.steps.length - 1)].try])
     return paletteFor(level.solution)
   }
+  // The hotbar: the guide book first, then the level's blocks (lab) or building blocks (garden).
+  const BOOK = { id: 'book', label: '📖 guide', kind: 'book' }
+  const hotbar = () => location === 'garden' ? [BOOK, ...BLOCKS.map(block => ({ id: 'blk:' + block.id, label: block.label, kind: 'block-' + block.id }))] : [BOOK, ...bench.palette]
   function refreshPalette() {
-    bench.setPalette(paletteNow())
-    selected = 0
-    emit('items', { items: bench.palette.map(({ id, label, kind }) => ({ id, label, kind })), selected })
+    if (location === 'lab') bench.setPalette(paletteNow())
+    selected = 1
+    emit('items', { items: hotbar().map(({ id, label, kind }) => ({ id, label, kind })), selected })
+  }
+  function openBook() {
+    if (document.pointerLockElement === canvas) document.exitPointerLock()
+    emit('book', location === 'garden' ? gardenBook(gardenDone) : labBook(level, step, finished, WORLDS.indexOf(level.world)))
   }
   function sendObjective() {
     const index = LEVELS.indexOf(level)
@@ -270,7 +280,9 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     setTimeout(() => sound.play('level'), 300)
     const index = LEVELS.indexOf(level), next = LEVELS[index + 1]
     const first = !done.has(level.id)
+    const wasLocked = !gardenOpen()
     done.add(level.id)
+    if (wasLocked && gardenOpen()) setTimeout(() => emit('toast', { text: 'The lab door is open: step outside into the Reality Garden.' }), 2200)
     sendObjective()
     emit('level-done', { id: level.id, title: level.title, xp: level.type === 'lesson' ? 50 : 100, first, next: next?.id || null, nextTitle: next?.title || null })
   }
@@ -278,6 +290,7 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   function execute(line) {
     line = String(line || '').trim()
     if (!line) return
+    if (location === 'garden') return executeGarden(line)
     const prev = clone(state)
     const output = run(state, line)
     const text = typeof output === 'string' ? output : ''
@@ -285,7 +298,7 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     emit('command', { text: line, output: text, ok: !failed })
     repo.render(state, prev)
     stationSummary()
-    showScreen(failed ? null : headline(prev))
+    showScreen(failed ? null : headline(prev, state))
     dirtyShadows(); setTimeout(dirtyShadows, 1300)
     flashStation(failed ? 0xff3b30 : 0x39e875)
     sound.play(failed ? 'error' : 'ok')
@@ -339,13 +352,102 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
       speak(['These are the files in your project folder. Red means untracked, orange modified, blue staged, green saved in a commit.'])
     } },
     { id: 'desk', label: 'Use the terminal', at: () => new THREE.Vector3(-8.2, 0, -2.2), radius: 2.2, use() { emit('terminal') } },
-    { id: 'door', label: 'Choose a level', at: () => new THREE.Vector3(0, 0, ROOM.maxZ - .4), radius: 2.2, use() { emit('menu') } },
+    { id: 'door', get label() { return gardenOpen() ? 'Go outside: Reality Garden' : 'Door (opens after lesson 4)' }, at: () => new THREE.Vector3(0, 0, ROOM.maxZ - .4), radius: 2.2, use() {
+      if (gardenOpen()) enterGarden()
+      else speak(['This door leads outside, to the Reality Garden. It opens once you finish lesson 4, "Save a snapshot". Use ☰ Levels to jump around.'])
+    } },
+    { id: 'gate', where: 'garden', label: 'Go back into the lab', at: () => garden.gateAt, radius: 2, use() { enterLab() } },
   ]
+  for (const item of interactables) item.where ??= 'lab'
+
+  // ----- The Reality Garden: outside, the land is a repository -----------------------------------------------------
+  const garden = createGarden(scene, mat)
+  colliders.push(new THREE.Box3(new THREE.Vector3(-18, -1, 9), new THREE.Vector3(18, 0, 44)))
+  const gardenState = gitQuest.freshRepo()
+  gardenState.config = { name: 'You', email: 'you@college.edu' }
+  gardenState.files = starterFiles()
+  for (const line of ['git init', 'git add .', 'git commit -m "The garden as you found it"']) run(gardenState, line)
+  garden.setFiles(gardenState.files, false)
+  let location = 'lab'
+  const gardenDone = new Set(JSON.parse(localStorage.getItem('gitcraft-garden') || '[]'))
+  const commitIndex = LEVELS.findIndex(item => item.id === 'l-commit')
+  const gardenOpen = () => done.has('l-commit') || LEVELS.indexOf(level) > commitIndex || done.size >= 4
+  const sendGardenObjective = () => {
+    const next = GARDEN_QUESTS.findIndex(q => !gardenDone.has(q.id))
+    emit('objective', { world: 'Reality Garden', title: next < 0 ? 'Free build: change reality as you like' : GARDEN_QUESTS[next].title, kind: 'garden', index: Math.max(0, next), total: GARDEN_QUESTS.length,
+      steps: GARDEN_QUESTS.map((q, i) => ({ text: q.title, done: gardenDone.has(q.id), current: i === next })), detail: 'Blocks are files. Git commands change the world. 📖 (B) explains each experiment.' })
+  }
+  const syncGardenColliders = () => { player.colliders = [...colliders, ...garden.colliders()] }
+  function checkGarden(prev, line) {
+    for (const quest of GARDEN_QUESTS) {
+      if (gardenDone.has(quest.id) || !quest.check(gardenState, prev, line)) continue
+      gardenDone.add(quest.id)
+      localStorage.setItem('gitcraft-garden', JSON.stringify([...gardenDone]))
+      sound.play('step')
+      emit('toast', { text: '✓ Experiment done: ' + quest.title })
+      sendGardenObjective()
+    }
+  }
+  function gardenEdit(change) {
+    const prev = clone(gardenState)
+    change()
+    garden.setFiles(gardenState.files)
+    syncGardenColliders()
+    showScreen()
+    dirtyShadows()
+    checkGarden(prev, '')
+  }
+  function executeGarden(line) {
+    const prev = clone(gardenState)
+    const output = run(gardenState, line)
+    const text = typeof output === 'string' ? output : ''
+    const failed = failedOutput(text)
+    emit('command', { text: line, output: text, ok: !failed })
+    const shifted = JSON.stringify(prev.files) !== JSON.stringify(gardenState.files)
+    garden.setFiles(gardenState.files)
+    syncGardenColliders()
+    showScreen(failed ? null : shifted ? 'Reality shifted: ' + (headline(prev, gardenState) || 'the world changed') : headline(prev, gardenState))
+    dirtyShadows(); setTimeout(dirtyShadows, 900)
+    sound.play(failed ? 'error' : shifted ? 'level' : 'ok')
+    if (shifted) emit('flash')
+    if (failed) emit('toast', { text: 'Git: ' + text.replace(/<\/?[gry]>/g, '').split('\n')[0] })
+    checkGarden(prev, line)
+  }
+  function moveTo(where) {
+    location = where
+    emit('fade')
+    const outside = where === 'garden'
+    screen.group.position.copy(outside ? garden.screenAt : new THREE.Vector3(-1, 4.55, -7.85))
+    screen.group.rotation.y = outside ? Math.PI : 0
+    sun.position.set(30, 22, outside ? 14 : -10); sun.target.position.set(0, 0, outside ? 24 : -1)
+    // Outdoors is much brighter than the lamp-lit lab: expose for it.
+    renderer.toneMappingExposure = outside ? .72 : 1.05
+    sun.intensity = outside ? 3.2 : 4.2
+    dialogue = null; emit('say', { text: null })
+    refreshPalette()
+    showScreen()
+    dirtyShadows()
+    emit('location', { where })
+  }
+  function enterGarden() {
+    player.position.copy(garden.spawn); player.velocity.set(0, 0, 0); player.facing = 0; yaw = Math.PI; pitch = -.2
+    syncGardenColliders()
+    moveTo('garden')
+    sendGardenObjective()
+    emit('toast', { text: 'The Reality Garden: every block here is a file. Press B for the guide.' })
+  }
+  function enterLab() {
+    player.position.set(0, 0, 6.4); player.velocity.set(0, 0, 0); player.facing = Math.PI; yaw = 0; pitch = -.18
+    player.colliders = colliders
+    garden.hideHighlight()
+    moveTo('lab')
+    sendObjective()
+  }
 
   // ----- Input -----------------------------------------------------------------------------------------------------
   const input = { forward: false, back: false, left: false, right: false, run: false, jump: false, locked: false }
   let yaw = 0, pitch = -.18, firstPerson = false, nearest = null, selected = 0, aimed = null
-  const select = index => { const n = bench.palette.length || 1; selected = (index + n) % n; emit('hotbar', { slot: selected }) }
+  const select = (index, open = false) => { const n = hotbar().length || 1; selected = (index + n) % n; emit('hotbar', { slot: selected }); if (open && hotbar()[selected]?.id === 'book') openBook() }
   const keys = { KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'run', ShiftRight: 'run' }
   const playing = () => document.pointerLockElement === canvas || document.activeElement === canvas
   const advanceDialogue = () => {
@@ -367,9 +469,10 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
       }
     }
     if (event.code === 'KeyV' && !event.repeat) { firstPerson = !firstPerson; emit('camera', { firstPerson }) }
+    if (event.code === 'KeyB' && !event.repeat) openBook()
     if (event.code === 'KeyG' && !event.repeat) { if (document.pointerLockElement === canvas) document.exitPointerLock(); emit('screen') }
     const slotKeys = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
-    if (slotKeys.includes(event.code)) select(slotKeys.indexOf(event.code))
+    if (slotKeys.includes(event.code)) select(slotKeys.indexOf(event.code), true)
     if (event.code === 'KeyT' && !event.repeat) { event.preventDefault(); if (document.pointerLockElement === canvas) document.exitPointerLock(); emit('terminal') }
     if (event.code === 'Tab') event.preventDefault()
   }
@@ -386,7 +489,17 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     canvas.focus({ preventScroll: true })
     // With the mouse captured, left-click places the selected block and right-click removes.
     if (document.pointerLockElement === canvas) {
-      if (event.button === 0 && bench.place(bench.palette[selected]?.id)) { player.interact(); sound.play('place'); dirtyShadows() }
+      const item = hotbar()[selected]
+      if (event.button === 0 && item?.id === 'book') { openBook(); return }
+      if (location === 'garden') {
+        const target = garden.aimed
+        if (event.button === 0 && target?.place && item?.id.startsWith('blk:')) { const [x, y, z] = target.place; const box = new THREE.Box3(new THREE.Vector3(x, y, z), new THREE.Vector3(x + 1, y + 1, z + 1))
+          if (player.overlaps(box)) return
+          gardenEdit(() => { gardenState.files[fileOf(x, y, z)] = item.id.slice(4) }); player.interact(); sound.play('place') }
+        if (event.button === 2 && target?.block) { const [x, y, z] = target.block; gardenEdit(() => { delete gardenState.files[fileOf(x, y, z)] }); player.interact(); sound.play('remove') }
+        return
+      }
+      if (event.button === 0 && bench.place(item?.id)) { player.interact(); sound.play('place'); dirtyShadows() }
       if (event.button === 2 && bench.remove()) { player.interact(); sound.play('remove'); dirtyShadows() }
       return
     }
@@ -466,7 +579,7 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     const back = look.clone().negate()
     let allowed = 4.6
     ray.set(pivot, back)
-    for (const box of colliders) {
+    for (const box of player.colliders) {
       if (box.containsPoint(pivot)) continue
       if (ray.intersectBox(box, hit)) allowed = Math.min(allowed, hit.distanceTo(pivot) - .3)
     }
@@ -507,7 +620,8 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     core.light.intensity = 6 + Math.sin(t * 2.4) * 1.2
     circuits.update(dt)
     bench.update(dt)
-    aimed = bench.aim(camera, player.position)
+    aimed = location === 'lab' ? bench.aim(camera, player.position) : (garden.aim(camera, player.position) ? 'Click to build · Right-click to break' : null)
+    garden.update(dt)
     flash = Math.max(0, flash - dt * .8)
     stationLight.intensity = flash * 18
     repo.update(dt)
@@ -515,12 +629,13 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     playerBlob.position.set(player.position.x, player.position.y + .03, player.position.z)
     gittoBlob.position.set(gitto.root.position.x, .03, gitto.root.position.z)
     // The marker floats over the platform while there is work to do.
-    marker.visible = !finished
+    marker.visible = !finished && location === 'lab'
     marker.position.set(platformAt.x, 3.45 + Math.sin(t * 3) * .12, platformAt.z)
     marker.rotation.y += dt * 2
     // Nearest interactable.
     let best = null, bestDistance = Infinity
     for (const item of interactables) {
+      if (item.where !== location) continue
       const at = item.at(), d = Math.hypot(at.x - player.position.x, at.z - player.position.z)
       if (d < item.radius && d < bestDistance) { best = item; bestDistance = d }
     }
@@ -556,6 +671,10 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   return {
     setPreset: name => applyPreset(name),
     setValue: (index, value) => bench.setValue(index, value),
+    openBook: () => openBook(),
+    enterGarden: () => enterGarden(),
+    enterLab: () => enterLab(),
+    get location() { return location },
     select: index => select(index),
     run: line => execute(line),
     get screenCanvas() { return screen.canvas },
@@ -567,7 +686,8 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     stats: () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, preset: presetName,
       textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, player: player.position.toArray().map(v => +v.toFixed(2)) }),
     // Test hooks: drive the player without a keyboard.
-    debug: { input, player, bench, get state() { return state }, get step() { return step }, select, camera, get yaw() { return yaw }, set yaw(v) { yaw = v }, get pitch() { return pitch }, set pitch(v) { pitch = v }, interact: () => nearest?.use(), get nearest() { return nearest?.id } },
+    debug: { input, player, bench, garden, gardenState, get location() { return location },
+      build: (x, y, z, type) => gardenEdit(() => { gardenState.files[fileOf(x, y, z)] = type }), breakAt: (x, y, z) => gardenEdit(() => { delete gardenState.files[fileOf(x, y, z)] }), get state() { return state }, get step() { return step }, select, camera, get yaw() { return yaw }, set yaw(v) { yaw = v }, get pitch() { return pitch }, set pitch(v) { pitch = v }, interact: () => nearest?.use(), get nearest() { return nearest?.id } },
     destroy() {
       renderer.setAnimationLoop(null)
       timer.dispose?.()

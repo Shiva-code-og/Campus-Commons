@@ -327,3 +327,33 @@ The game explains that the circuits are only a picture: the lever stands for pre
 | Running commands while the screen animates | 60 FPS | 57 FPS, with a short hitch per command |
 
 The full playthrough (`gc-full.mjs`) passes. It also checks the full-size screen and the frame rate while blocks are placed.
+
+## 13. Guide book and the Reality Garden (third playtest)
+
+**Playtest:** "I can't understand what I am doing." The request was a book in the hotbar for the current task and its solution, and a world outside the lab where commands change reality.
+
+**📖 Guide book** (hotbar slot 1, or B) — `gitcraft/book.js`:
+- It shows the level's explanation and "Your task now" with every word of the command explained (`GLOSSARY`).
+- It lists the steps with ticks.
+- It explains how to do the task with blocks or the terminal.
+- The solution sits behind "Stuck? Show the solution". Its "Use" and "Type it in the terminal" buttons fill the terminal; the player still presses Enter.
+
+**Reality Garden** (outside the front door, which opens once lesson 4, "Save a snapshot", is done) — `gitcraft/garden.js`:
+- The build zone is a repository, and each block is a file named `x_y_z.blk` whose content is the block type.
+- Left-click builds, right-click breaks, and keys 2–9 pick from 10 block types. Building and breaking edit the working directory; commands run on the shared engine.
+- `switch`, `merge` and `restore` reshape the world: blocks shrink and grow, the screen flashes and a headline says "Reality shifted". The same block changed on two branches merges into a pulsing red conflict block until the player places the block they want, then runs `git add` and `git commit`.
+- You can walk on what you build: blocks are colliders.
+- The big screen moves into the sky over the garden.
+- A gate leads back to the lab.
+- Five experiments are tracked in localStorage: build and commit, open a parallel reality (`winter`), shift between realities, merge realities, and break then `git restore .`.
+
+**Engine change:** `git restore .` now restores every tracked file. Untracked files are left alone, as in real Git.
+
+**Tests:**
+
+| Test | Result |
+|---|---|
+| `gitcraft-garden.test.mjs`: block files, the five experiments firing only when they should, conflict and resolution, `restore .`, and the book explaining every word of every level | 5/5 pass |
+| Browser `gc-garden.mjs`: book content and terminal filling, all garden experiments, conflict block, snow vanishing on `switch main` and returning on merge | All pass |
+| Browser `gc-full.mjs` (21 levels) | All pass |
+| Backend suite | Pass |
