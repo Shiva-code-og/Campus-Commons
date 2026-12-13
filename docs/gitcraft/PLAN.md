@@ -1,6 +1,6 @@
 # GitCraft 3D: Phase 0 audit and integration plan
 
-Status: Phase 0 approved. **Phase 1 built** (see section 9). Next: Phase 2, command blocks and circuits.
+Status: **Phases 1 and 2 built** (sections 9 and 10). Next: Phase 3, the in-game terminal and server-checked progress.
 
 GitCraft is a 3D voxel lab that teaches Git, built inside Campus Commons Git Lab. This plan checks the brief against the real codebase, the machine and the free hosting. It changes the brief wherever the brief would not work here.
 
@@ -230,3 +230,33 @@ Measured in Chrome at 1600×1000:
 - **Textures are drawn in code at runtime:** stone brick, floor tile, wood, metal, grass and leaves. Each is a pixel-art PBR set (colour, normal and roughness) drawn into a canvas in the browser. They are original, weigh 0 bytes to download, and are listed in `assets/ASSETS.md`.
 - **No HDRI download:** three.js `RoomEnvironment` provides the reflections, and a gradient provides the sky.
 - **Draw calls:** the "under 150" target in section 6 was written per scene. The 388 above counts every render pass; both graphics chips still hold 60 FPS.
+
+## 10. Phase 2 results (command blocks and circuits)
+
+**How to play it:**
+
+1. Pick a block with the 1–9 keys or the mouse wheel.
+2. Left-click a platform socket to place it, or right-click to remove it.
+3. A value block opens a box where you type a value: your name or your email.
+4. The hologram above the platform shows the command as Git will read it.
+5. Fill the gap in the circuit with a wire (key 7).
+6. Aim at the lever and press E.
+7. A pulse runs along the wires to the Identity Station, and the station runs the command on **the same Git engine as Git Quest**: `run()` in `git-lab-client.js`, so there is still one source of truth.
+8. Running `user.name` and then `user.email` finishes Level 1.
+
+**Circuit rules** (`frontend/gitcraft/circuit.js`, no graphics, so it can be tested):
+- Each wire takes its shape from its neighbours: straight, corner, T-junction, cross, end or dot.
+- Power spreads from the platform only when the command is complete (`readCommand`).
+- A lever that is off receives power but doesn't pass it on.
+- The ports at the platform and the station are fixed and can't be removed.
+- An incomplete command or a broken circuit never reaches Git.
+
+**Tests:**
+
+| Test | Result |
+|---|---|
+| `backend/tests/gitcraft-circuit.test.mjs`: power spreading, gaps, levers, shapes, fixed ports, routes the student builds, reading the command line, and block-built commands running on the engine | 8/8 pass |
+| Browser run on the RTX (`gc-phase2.mjs`): placing blocks, refusing wrong placements, the value editor, a broken circuit doing nothing, the corner wire, name then email, an incomplete command refused by the platform, a wrong command refused by Git with its hint, aiming through the camera, no console errors | 27/27 pass |
+| Steady frame rate | 60 FPS on the RTX (High) and 60 FPS on the Intel UHD (Low). Code is 204 KB compressed. |
+
+The game explains that the circuits are only a picture: the lever stands for pressing Enter.

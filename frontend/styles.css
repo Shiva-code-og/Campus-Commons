@@ -1603,3 +1603,28 @@ button.gw-pill { width: 40px; padding: 0; justify-content: center; }
   .gc-objective .gc-detail { display: none; }
   .gc-corner .gc-chip:first-child { display: none; }
 }
+/* GitCraft Phase 2: aiming, value editing, toasts and the command log. */
+.gc-crosshair { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none !important;
+  border: 2px solid #ffffffd0; border-radius: 50%; box-shadow: 0 0 0 1px #0008; }
+.gc-check.is-done { background: #39e875; border-color: #39e875; }
+.gc-toast { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); max-width: 46%; padding: 8px 14px; border-radius: 10px;
+  background: #2a1408e8; border: 1px solid #ffaa33; color: #ffe2bf; font-weight: 650; font-size: .88rem; text-align: center; }
+.gc-log { position: absolute; top: 60px; right: 14px; width: 300px; display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px;
+  background: #0b0f18e0; border: 1px solid #ffffff26; font-size: .8rem; }
+.gc-log b { color: #9fb0c8; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; }
+.gc-log code { font: 600 .8rem ui-monospace, Consolas, monospace; color: #fff; overflow-wrap: anywhere; }
+.gc-log pre { margin: 0; font: .75rem ui-monospace, Consolas, monospace; color: #ffcf8a; white-space: pre-wrap; }
+.gc-log .is-ok { color: #39e875; font-weight: 700; }
+.gc-log .is-bad { color: #ff6b5e; font-weight: 700; }
+.gc-edit { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100% - 28px)); display: grid; gap: 10px;
+  padding: 16px; border-radius: 14px; background: #10131cf2; border: 1.5px solid #2fa864; box-shadow: 0 0 30px #2fa86440; }
+.gc-edit label { display: grid; gap: 3px; }
+.gc-edit label b { color: #c8f7da; font-family: Manrope, sans-serif; }
+.gc-edit label span, .gc-edit small { color: #b9c3d3; font-size: .82rem; }
+.gc-edit div { display: flex; gap: 8px; }
+.gc-edit input { flex: 1; min-width: 0; padding: 9px 11px; border-radius: 8px; border: 1px solid #2fa864; background: #0b1610; color: #fff; font: 600 1rem ui-monospace, Consolas, monospace; }
+.gc-slot { cursor: pointer; }
+.gc-slot.is-sub { background: #3a2412; border-color: #b8641c; }
+.gc-slot.is-wire { background: #3a1210; border-color: #ff3b30; color: #ffc3bd; }
+.gc-slot.is-switch { background: #2a2010; border-color: #c9a227; color: #ffeaa0; }
+@media (max-width: 1100px) { .gc-log { display: none; } }

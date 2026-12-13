@@ -9,6 +9,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { materials, buildRoom, buildOutside, signs, ROOM } from './world.js'
 import { Player } from './player.js'
+import { createWorkbench } from './workbench.js'
+import { ITEMS } from './circuit.js'
+import { gitQuest } from '../git-lab-client.js'
 import { loadModel, createGitto, createCore, createCircuits, createGreenery, fallback, identityScreen, monitorScreen } from './props.js'
 
 export const PRESETS = {
@@ -147,9 +150,8 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   scene.add(core.group)
   // Circuits from the dais ports to the machines.
   const circuits = createCircuits([
-    [[1.85, -2.6], [4, -2.6], [4, -5.4], [5.2, -5.4]],
     [[-1.85, -2.6], [-5.5, -2.6], [-5.5, -2.2], [-7.6, -2.2]],
-    [[0, -.75], [0, 1], [6.5, 1], [6.5, -.5], [8.05, -.5]],
+    [[0, -.75], [0, 1.4], [8.05, 1.4], [8.05, -.5]],
   ], mat)
   scene.add(circuits.group)
   // Plants in pots and vines hanging from the beams and wall tops.
@@ -166,7 +168,7 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
 
   // Gitto, the mentor robot.
   const gitto = createGitto()
-  gitto.root.position.set(2.8, 0, .4)
+  gitto.root.position.set(1.4, 0, 1.6)
   gitto.root.rotation.y = -.5
   scene.add(gitto.root)
 
@@ -178,12 +180,50 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   const player = new Player(colliders)
   scene.add(player.model.root)
 
-  // ----- Story: the first steps of Level 1 -----------------------------------------------------------------------
+  // ----- Command platform, circuits and the Git engine ------------------------------------------------------------
+  // The station runs commands on the same simulated Git as Git Quest: one engine, one source of truth.
+  const gitState = gitQuest.freshRepo()
+  const stationLight = new THREE.PointLight(0x39e875, 0, 6, 2)
+  stationLight.position.set(stationPos.x, 2.2, stationPos.z + 1.2)
+  scene.add(stationLight)
+  let flash = 0
+  const platformAt = new THREE.Vector3(5, 0, -1.25)
+  const bench = createWorkbench(scene, mat, colliders, {
+    onToast: text => emit('toast', { text }),
+    onEdit: (index, value) => { if (document.pointerLockElement === canvas) document.exitPointerLock(); emit('edit', { index, value }) },
+    onCommand: result => {
+      if (!result.ok) {
+        flashStation(0xff3b30)
+        speak([result.reason === 'circuit' ? 'No power reached the station. ' + result.message : 'The platform refused to send it. ' + result.message])
+        return
+      }
+      const output = gitQuest.run(gitState, result.text)
+      const text = typeof output === 'string' ? output : ''
+      const failed = /^(Try:|fatal|error|usage)/i.test(text) || /command not found/.test(text)
+      emit('command', { text: result.text, output: text, ok: !failed })
+      if (failed) { flashStation(0xff3b30); speak(['Git ran it but answered: ' + text.split('\n')[0]]); return }
+      flashStation(0x39e875)
+      identity.update(gitState.config)
+      const { name, email } = gitState.config
+      if (name && email && stage < 4) {
+        setObjective(4)
+        speak([`Git now knows you as ${name} <${email}>.`, 'Every commit you make will carry that name and email. The circuit was only a picture: in a real terminal you type the line and press Enter.', 'The next lab opens with git init. Nice work!'])
+      } else if (name && stage < 3) {
+        setObjective(3)
+        speak([`It worked! Git stored user.name = "${name}".`, 'The lever sent your command down the wires to Git, like pressing Enter. Now do the same for your email: swap user.name for user.email.'])
+      } else if (text) speak(['Git printed: ' + text.split('\n')[0]])
+    },
+  })
+  function flashStation(color) { stationLight.color.setHex(color); flash = 1 }
+
+  // ----- Story: Level 1, Developer Identity ------------------------------------------------------------------------
   let stage = 0, dialogue = null
   const objectives = [
     { title: 'Talk to Gitto', detail: 'Walk up to the robot and press E.', at: () => gitto.root.position, height: 2.1 },
     { title: 'Inspect the Identity Station', detail: 'It is on the right, by the back wall. Press E next to it.', at: () => stationPos, height: 3.3 },
-    { title: 'Explore the lab', detail: 'Next update: build git config commands with blocks to set your name and email.', at: () => null },
+    { title: 'Set your name with blocks', detail: 'Pick blocks with 1–6 and left-click the platform sockets to build: git config --global user.name "value". Place a wire (7) in the circuit gap, then aim at the lever and press E.', at: () => platformAt, height: 3.2 },
+    { title: 'Now set your email', detail: 'Right-click user.name to remove it, put user.email in its place and type your email into the value block. Pull the lever again.', at: () => platformAt, height: 3.2 },
+    { title: 'Identity set!', detail: 'Git will stamp this name and email on every commit you make. Next lab: git init.', at: () => null },
   ]
   const setObjective = index => { stage = index; const o = objectives[index]; emit('objective', { title: o.title, detail: o.detail }) }
   const speak = lines => { dialogue = { lines, index: 0 }; emit('say', { who: 'Gitto', text: lines[0], more: lines.length > 1 }) }
@@ -199,7 +239,8 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     { id: 'station', label: 'Inspect the Identity Station', at: () => stationPos, radius: 2.8, use() {
       speak(['The screen says user.name and user.email are not set yet.',
         'In Git you set them with git config --global user.name and git config --global user.email.',
-        'They label your commits. They are not your GitHub password, and they don\'t prove who you are.'])
+        'They label your commits. They are not your GitHub password, and they don\'t prove who you are.',
+        'Build the command with blocks on the platform in front of you. The circuit carries it here when you pull the lever.'])
       if (stage === 1) { setObjective(2); emit('hint', { text: 'user.name and user.email are just labels on your commits. GitHub matches the email to your account to show your avatar.' }) }
     } },
     { id: 'core', label: 'Look at the repository core', at: () => daisAt, radius: 2.6, use() {
@@ -212,13 +253,14 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
       speak(['This terminal will run real commands soon. Everything you type here happens in a safe practice repository.'])
     } },
     { id: 'door', label: 'Open the door', at: () => new THREE.Vector3(0, 0, ROOM.maxZ - .4), radius: 2.2, use() {
-      speak(['This door leads to the Repository Foundation. It opens once your identity is set.'])
+      speak([stage >= 4 ? 'The Repository Foundation is being built. It opens in the next update.' : 'This door leads to the Repository Foundation. It opens once your identity is set.'])
     } },
   ]
 
   // ----- Input -----------------------------------------------------------------------------------------------------
   const input = { forward: false, back: false, left: false, right: false, run: false, jump: false, locked: false }
-  let yaw = 0, pitch = -.18, firstPerson = false, nearest = null
+  let yaw = 0, pitch = -.18, firstPerson = false, nearest = null, selected = 0, aimed = null
+  const select = index => { selected = (index + ITEMS.length) % ITEMS.length; emit('hotbar', { slot: selected }) }
   const keys = { KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'run', ShiftRight: 'run' }
   const playing = () => document.pointerLockElement === canvas || document.activeElement === canvas
   const advanceDialogue = () => {
@@ -233,10 +275,13 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     if (keys[event.code]) { input[keys[event.code]] = true; event.preventDefault() }
     if (event.code === 'Space') { if (!event.repeat) input.jump = true; event.preventDefault() }
     if (event.code === 'KeyE' && !event.repeat) {
-      if (!advanceDialogue() && nearest) { player.interact(); nearest.use() }
+      if (!advanceDialogue()) {
+        if (bench.use()) player.interact()
+        else if (nearest) { player.interact(); nearest.use() }
+      }
     }
     if (event.code === 'KeyV' && !event.repeat) { firstPerson = !firstPerson; emit('camera', { firstPerson }) }
-    if (/^Digit[1-9]$/.test(event.code)) emit('hotbar', { slot: Number(event.code.slice(5)) - 1 })
+    if (/^Digit[1-9]$/.test(event.code)) select(Number(event.code.slice(5)) - 1)
     if (event.code === 'Tab') event.preventDefault()
   }
   const onKeyUp = event => { if (keys[event.code]) input[keys[event.code]] = false }
@@ -251,10 +296,18 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   const onPointerDown = event => {
     canvas.focus({ preventScroll: true })
     if (dialogue) { advanceDialogue(); return }
+    // With the mouse captured, left-click places the selected block and right-click removes.
+    if (document.pointerLockElement === canvas) {
+      if (event.button === 0 && bench.place(ITEMS[selected].id)) player.interact()
+      if (event.button === 2 && bench.remove()) player.interact()
+      return
+    }
     if (canvas.requestPointerLock && event.pointerType === 'mouse') canvas.requestPointerLock()?.catch?.(() => {})
     dragging = true
   }
   const onPointerUp = () => { dragging = false }
+  const onWheel = event => { if (document.pointerLockElement === canvas) { event.preventDefault(); select(selected + Math.sign(event.deltaY)) } }
+  const onContextMenu = event => event.preventDefault()
   const onLockChange = () => emit('lock', { locked: document.pointerLockElement === canvas })
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
@@ -263,6 +316,8 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   document.addEventListener('pointerlockchange', onLockChange)
   canvas.addEventListener('pointerdown', onPointerDown)
   window.addEventListener('pointerup', onPointerUp)
+  canvas.addEventListener('wheel', onWheel, { passive: false })
+  canvas.addEventListener('contextmenu', onContextMenu)
 
   // ----- Rendering pipeline and presets ----------------------------------------------------------------------------
   let composer = null, bloom = null, presetName = null
@@ -357,6 +412,10 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     core.group.position.y = 2.0 + Math.sin(t * 1.4) * .08
     core.light.intensity = 6 + Math.sin(t * 2.4) * 1.2
     circuits.update(dt)
+    bench.update(dt)
+    aimed = bench.aim(camera, player.position)
+    flash = Math.max(0, flash - dt * .8)
+    stationLight.intensity = flash * 18
     // Objective marker.
     const target = objectives[stage].at()
     marker.visible = !!target
@@ -371,7 +430,7 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
       if (d < item.radius && d < bestDistance) { best = item; bestDistance = d }
     }
     nearest = best
-    const prompt = dialogue ? 'Continue' : best ? best.label : null
+    const prompt = dialogue ? 'Continue' : aimed || (best ? best.label : null)
     if (prompt !== lastPrompt) { lastPrompt = prompt; emit('prompt', { text: prompt }) }
     renderer.info.reset()
     composer.render(dt)
@@ -389,15 +448,18 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   setObjective(0)
   emit('progress', { value: 1, label: 'Ready' })
   renderer.setAnimationLoop(frame)
+  emit('items', { items: ITEMS.map(({ id, label, kind }) => ({ id, label, kind })), selected })
   emit('ready', { preset: presetName })
 
   return {
     setPreset: name => applyPreset(name),
+    setValue: (index, value) => bench.setValue(index, value),
+    select: index => select(index),
     get preset() { return presetName },
     stats: () => ({ fps: Math.round(fps), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, preset: presetName,
       textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, player: player.position.toArray().map(v => +v.toFixed(2)) }),
     // Test hooks: drive the player without a keyboard.
-    debug: { input, player, get yaw() { return yaw }, set yaw(v) { yaw = v }, interact: () => nearest?.use(), get nearest() { return nearest?.id } },
+    debug: { input, player, bench, gitState, select, camera, get yaw() { return yaw }, set yaw(v) { yaw = v }, get pitch() { return pitch }, set pitch(v) { pitch = v }, interact: () => nearest?.use(), get nearest() { return nearest?.id } },
     destroy() {
       renderer.setAnimationLoop(null)
       timer.dispose?.()
@@ -408,6 +470,8 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
       document.removeEventListener('mousemove', onMouseMove)
       document.removeEventListener('pointerlockchange', onLockChange)
       canvas.removeEventListener('pointerdown', onPointerDown)
+      canvas.removeEventListener('wheel', onWheel)
+      canvas.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('pointerup', onPointerUp)
       if (document.pointerLockElement === canvas) document.exitPointerLock()
       const disposed = new Set()

@@ -20,7 +20,9 @@ await mkdir(new URL('./dist/gitcraft/assets/', import.meta.url), { recursive: tr
 const { build } = await import('esbuild')
 const { fileURLToPath } = await import('node:url')
 await build({ entryPoints: [fileURLToPath(new URL('gitcraft/main.js', import.meta.url))], bundle: true, format: 'esm', minify: true,
-  target: 'es2022', outfile: fileURLToPath(new URL('dist/gitcraft/gitcraft.js', import.meta.url)), legalComments: 'none', logLevel: 'warning' })
+  target: 'es2022', outfile: fileURLToPath(new URL('dist/gitcraft/gitcraft.js', import.meta.url)), legalComments: 'none', logLevel: 'warning',
+  // The shared Git engine (git-lab-client.js) lazy-loads the 2D game by URL; that stays a separate file.
+  external: ['/git-world.js'] })
 await Promise.all(files.map(([source, destination]) =>
   copyFile(new URL(source, import.meta.url), new URL('dist/' + destination, import.meta.url))))
 const hashed = [...files, [null, 'gitcraft/gitcraft.js']]
