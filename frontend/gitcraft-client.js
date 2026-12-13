@@ -20,7 +20,9 @@ export async function gitcraft({ params, show, safe, api, notify }) {
           <ol class="gc-steps" id="gc-steps"></ol><small id="gc-objective-detail" class="gc-detail"></small></div>
         <div class="gc-corner">
           <span class="gc-chip gc-xp" id="gc-xp">0 XP</span>
+          <button class="gc-chip" id="gc-tv-open" type="button" title="Big screen (G)">📺 Screen</button>
           <button class="gc-chip" id="gc-levels" type="button">☰ Levels</button>
+          <button class="gc-chip" id="gc-mute" type="button" title="Sound">🔊</button>
           <label class="gc-chip"><span class="sr-only">Graphics quality</span><select id="gc-preset"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
           <button class="gc-chip" id="gc-full" type="button" title="Full screen">⛶</button>
           <a class="gc-chip" href="/?page=git-lab" title="Back to Git Lab">✕</a>
@@ -30,7 +32,7 @@ export async function gitcraft({ params, show, safe, api, notify }) {
         <ul class="gc-keys" aria-label="Controls">
           <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move · <kbd>Space</kbd> Jump</li>
           <li><kbd>Click</kbd> Place · <kbd>Right-click</kbd> Remove</li><li><kbd>1</kbd>–<kbd>9</kbd> Pick block</li>
-          <li><kbd>E</kbd> Interact / RUN lever</li><li><kbd>T</kbd> Terminal · <kbd>V</kbd> Camera</li><li><kbd>Esc</kbd> Free mouse</li></ul>
+          <li><kbd>E</kbd> Interact / RUN lever</li><li><kbd>T</kbd> Terminal · <kbd>G</kbd> Big screen · <kbd>V</kbd> Camera</li><li><kbd>Esc</kbd> Free mouse</li></ul>
         <div class="gc-prompt" id="gc-prompt" hidden><kbd>E</kbd><span id="gc-prompt-text"></span></div>
         <div class="gc-say" id="gc-say" hidden><span class="gc-avatar" aria-hidden="true">🤖</span><div><b id="gc-who">Gitto</b><p id="gc-say-text"></p></div><small id="gc-say-more">E ▸</small></div>
         <ol class="gc-hotbar" id="gc-hotbar" aria-label="Blocks"></ol>
@@ -44,6 +46,7 @@ export async function gitcraft({ params, show, safe, api, notify }) {
           <div><input id="gc-edit-input" maxlength="60" autocomplete="off" spellcheck="false"><button class="primary" type="submit">Set</button></div>
           <small>Enter to set · Esc to cancel. Values stay in this practice lab only.</small>
         </form>
+        <div class="gc-modal gc-tv" id="gc-tv" hidden><div class="gc-tv-card"><header><b>Big screen</b><span>What Git is doing right now · G or Esc to close</span><button type="button" id="gc-tv-close">✕</button></header><div id="gc-tv-slot"></div></div></div>
         <div class="gc-modal" id="gc-menu" hidden><div class="gc-menu-card"><header><b>Levels</b><button type="button" id="gc-menu-close">✕</button></header><div id="gc-menu-list"></div></div></div>
         <div class="gc-modal" id="gc-done" hidden><div class="gc-done-card"><b>Level complete!</b><p id="gc-done-text"></p>
           <div><button class="primary" type="button" id="gc-next">Next level →</button><button type="button" id="gc-done-menu">All levels</button></div></div></div>
@@ -61,7 +64,7 @@ export async function gitcraft({ params, show, safe, api, notify }) {
   let historyIndex = 0
   const canvas = () => screen.querySelector('canvas')
   const capture = () => { canvas()?.focus({ preventScroll: true }); canvas()?.requestPointerLock?.()?.catch?.(() => {}) }
-  const overlayOpen = () => editing !== null || !$('gc-menu').hidden || !$('gc-done').hidden || !$('gc-term-form').hidden
+  const overlayOpen = () => editing !== null || !$('gc-menu').hidden || !$('gc-done').hidden || !$('gc-term-form').hidden || !$('gc-tv').hidden
   const colour = text => safe(text).replace(/&lt;(\/?)([gry])&gt;/g, (match, close, kind) => close ? '</span>' : `<span class="t-${kind}">`)
   const xpOf = type => type === 'lesson' ? 50 : 100
   const updateXp = () => setText('gc-xp', levels.filter(level => done.has(level.id)).reduce((total, level) => total + xpOf(level.type), 0) + ' XP')
@@ -78,6 +81,14 @@ export async function gitcraft({ params, show, safe, api, notify }) {
     $('gc-menu-list').innerHTML = worlds.map((world, w) => `<section><h3>World ${w + 1} · ${safe(world)}</h3><ol>${levels.filter(level => level.world === world).map(level =>
       `<li><button type="button" data-level="${level.id}" class="${level.id === current ? 'is-current' : ''}"><span>${done.has(level.id) ? '✓' : level.type === 'lesson' ? '📘' : '🎯'}</span>${safe(level.title)}<small>${level.type === 'lesson' ? 'Lesson' : 'Challenge'}</small></button></li>`).join('')}</ol></section>`).join('')
   }
+  function openScreen() {
+    if (!game) return
+    $('gc-tv-slot').append(game.screenCanvas)
+    $('gc-tv').hidden = false; $('gc-start').hidden = true
+    if (document.pointerLockElement) document.exitPointerLock()
+    $('gc-tv-close').focus()
+  }
+  function closeScreen() { $('gc-tv').hidden = true; capture() }
   function openMenu() { renderMenu(); $('gc-menu').hidden = false; $('gc-start').hidden = true; if (document.pointerLockElement) document.exitPointerLock() }
 
   const onEvent = event => {
@@ -115,6 +126,7 @@ export async function gitcraft({ params, show, safe, api, notify }) {
     }
     if (event.type === 'terminal') openTerminal()
     if (event.type === 'menu') openMenu()
+    if (event.type === 'screen') openScreen()
     if (event.type === 'edit') {
       editing = event.index
       $('gc-start').hidden = true
@@ -153,6 +165,10 @@ export async function gitcraft({ params, show, safe, api, notify }) {
     if (event.key === 'ArrowDown' && history.length) { event.preventDefault(); historyIndex = Math.min(history.length, historyIndex + 1); $('gc-term-input').value = history[historyIndex] || '' }
   })
   $('gc-levels').addEventListener('click', openMenu)
+  $('gc-tv-open').addEventListener('click', openScreen)
+  $('gc-tv-close').addEventListener('click', closeScreen)
+  $('gc-tv').addEventListener('keydown', event => { if (event.key === 'Escape' || event.key === 'g' || event.key === 'G') { event.preventDefault(); closeScreen() } })
+  $('gc-mute').addEventListener('click', () => { if (!game) return; game.muted = !game.muted; $('gc-mute').textContent = game.muted ? '🔇' : '🔊' })
   $('gc-menu-close').addEventListener('click', () => { $('gc-menu').hidden = true; capture() })
   $('gc-menu-list').addEventListener('click', event => { const button = event.target.closest('[data-level]'); if (!button) return; $('gc-menu').hidden = true; game?.loadLevel(button.dataset.level); capture() })
   $('gc-next').addEventListener('click', () => { $('gc-done').hidden = true; if (nextLevel) game?.loadLevel(nextLevel); capture() })
@@ -166,6 +182,7 @@ export async function gitcraft({ params, show, safe, api, notify }) {
     return
   }
   ready = true
+  $('gc-mute').textContent = game.muted ? '🔇' : '🔊'
   $('gc-loading').remove()
   $('gc-start').hidden = false
   $('gc-start').addEventListener('click', () => { $('gc-start').hidden = true; capture() })

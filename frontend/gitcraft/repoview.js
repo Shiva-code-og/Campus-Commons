@@ -1,4 +1,4 @@
-// Git's state, built in the room: the folder, the staging pad, and the history wall of commits.
+// Git's state, built in the room: the folder and the staging pad (the commit graph is on the big screen).
 // Everything here is drawn from the engine state after each command; nothing here changes Git.
 import * as THREE from 'three'
 import { panel } from './textures.js'
@@ -78,7 +78,7 @@ function statusOf(state, git) {
   return { files, staged }
 }
 
-export function createRepoView(scene, mat, { Git }) {
+export function createRepoView(scene, mat, { Git, coreAt }) {
   const group = new THREE.Group()
   scene.add(group)
   const folderAt = new THREE.Vector3(-5, 0, -1.1), stageAt = new THREE.Vector3(0, 0, .45)
@@ -99,13 +99,6 @@ export function createRepoView(scene, mat, { Git }) {
   // The staging label is painted on the floor in front of the pad, so it never blocks the view.
   const stageLabel = new THREE.Mesh(new THREE.PlaneGeometry(2.2, .58), new THREE.MeshBasicMaterial({ map: tag('STAGING AREA', '#00c8ff', '#10131c'), transparent: true, toneMapped: false }))
   stageLabel.rotation.x = -Math.PI / 2; stageLabel.position.set(stageAt.x, .07, stageAt.z + 1.1); group.add(stageLabel)
-  const historyTitle = new THREE.Mesh(new THREE.PlaneGeometry(3.2, .5), new THREE.MeshBasicMaterial({ map: tag('HISTORY  ·  commits', '#ff8a1a', '#10131c'), transparent: true, toneMapped: false }))
-  historyTitle.position.set(-6.2, 1.55, wall.z + .04)
-  group.add(historyTitle)
-  const emptyWall = new THREE.Mesh(new THREE.PlaneGeometry(4.4, .5), new THREE.MeshBasicMaterial({ map: tag('No repository yet: run git init', '#2a2f3b', '#ffd9a8'), transparent: true, toneMapped: false }))
-  emptyWall.position.set(-4.6, 2.6, wall.z + .04)
-  group.add(emptyWall)
-
   // Dynamic content.
   const dynamic = new THREE.Group(); group.add(dynamic)
   const ghost = new THREE.Group(); group.add(ghost)
@@ -155,69 +148,25 @@ export function createRepoView(scene, mat, { Git }) {
       mesh.position.set(stageAt.x - .9 + (i % 3) * .9, .38, stageAt.z - .3 + Math.floor(i / 3) * .7)
       dynamic.add(mesh); stagedMeshes.set(name, mesh)
     })
-    // History wall.
-    emptyWall.visible = !state.initialized
-    const layout = layoutOf(state), headId = state.initialized ? git.headId() : null
-    const at = new Map(layout.map(node => [node.id, wallPos(node.depth, node.lane)]))
-    for (const node of layout) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(.85, .85, .85), node.id === headId ? commitHead : commitMat)
-      mesh.position.copy(at.get(node.id)); mesh.castShadow = true
-      const label = new THREE.Mesh(new THREE.PlaneGeometry(.8, .28), new THREE.MeshBasicMaterial({ map: tag(node.id.slice(0, 4), '#1a0d04', '#ffd9a8'), transparent: true, toneMapped: false }))
-      label.position.set(0, 0, .435); mesh.add(label)
-      dynamic.add(mesh); commitMeshes.set(node.id, mesh)
-      for (const parent of node.parents) if (at.has(parent)) dynamic.add(link(at.get(parent), at.get(node.id)))
-    }
-    // Branch flags, HEAD and origin/main.
-    const stack = new Map()
-    const put = (id, text, color, ink) => { if (!at.has(id)) return; const k = stack.get(id) || 0; stack.set(id, k + 1); dynamic.add(flag(text, at.get(id), k, color, ink)) }
-    for (const [name, id] of Object.entries(state.branches)) put(id, name === state.head ? `HEAD → ${name}` : name, name === state.head ? '#00c8ff' : '#ffaa33')
-    if (state.remote.branches.main) put(state.remote.branches.main, 'origin/main', '#a46ad8', '#ffffff')
-    if (state.initialized && !headId) {
-      const empty = new THREE.Mesh(new THREE.PlaneGeometry(2.6, .4), new THREE.MeshBasicMaterial({ map: tag(`${state.head}: no commits yet`, '#00c8ff', '#10131c'), transparent: true, toneMapped: false }))
-      empty.position.set(wall.x0 + .9, wall.y0, wall.z + .05); dynamic.add(empty)
-    }
-    // Animations: staged copies fly from the folder; a new commit pulls the staged files into it.
+    // Animations: staged copies fly from the folder; a commit pulls the staged files into the repository core.
     if (prev) {
       const before = statusOf(prev, new Git(prev))
       for (const [name, mesh] of stagedMeshes) {
         if (before.staged.some(entry => entry.name === name) && prev.index[name] === state.index[name]) continue
         const from = fileMeshes.get(name)?.position
-        if (from) fly(mesh, from.clone().setY(1.2), mesh.position.clone(), .7)
+        if (from) fly(mesh, from.clone().setY(1.2), mesh.position.clone(), .6)
       }
-      const fresh = layout.filter(node => !(node.id in prev.commits))
-      if (fresh.length === 1 && state.initialized && fresh[0].message) {
-        const target = at.get(fresh[0].id)
+      const fresh = Object.keys(state.commits).filter(id => !(id in prev.commits))
+      if (fresh.length === 1 && before.staged.length) {
         before.staged.forEach(({ name }, i) => {
           const copy = box(fileTexture(name, 'staged'), .45)
           copy.position.set(stageAt.x - .9 + (i % 3) * .9, .38, stageAt.z - .3 + Math.floor(i / 3) * .7)
           dynamic.add(copy)
-          fly(copy, copy.position.clone(), target.clone(), 1.1, () => { dynamic.remove(copy); copy.geometry.dispose(); copy.material.dispose() })
+          fly(copy, copy.position.clone(), coreAt.clone(), .9, () => { dynamic.remove(copy); copy.geometry.dispose(); copy.material.dispose() })
         })
-        const mesh = commitMeshes.get(fresh[0].id)
-        mesh.scale.setScalar(.01)
-        tweens.push({ t: 0, duration: .9, delay: .9, step: k => mesh.scale.setScalar(.01 + k * .99) })
       }
     }
-    return { files, staged, layout }
-  }
-
-  // The goal tree for a challenge, as cyan wire frames on the wall. Null clears it.
-  function showGoal(goalState) {
-    clearGroup(ghost)
-    if (!goalState) return
-    const layout = layoutOf(goalState)
-    const at = new Map(layout.map(node => [node.id, wallPos(node.depth, node.lane).add(new THREE.Vector3(0, 0, .05))]))
-    for (const node of layout) {
-      const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.08, 1.08, 1.08)), ghostMat)
-      frame.position.copy(at.get(node.id)); ghost.add(frame)
-    }
-    const stack = new Map()
-    for (const [name, id] of Object.entries(goalState.branches)) {
-      if (!at.has(id)) continue
-      const k = stack.get(id) || 0; stack.set(id, k + 1)
-      const label = new THREE.Mesh(new THREE.PlaneGeometry(1.3, .32), new THREE.MeshBasicMaterial({ map: tag('goal: ' + name, '#0b3344', '#7fe3ff'), transparent: true, toneMapped: false, opacity: .9 }))
-      const p = at.get(id); label.position.set(p.x, p.y - .72 - k * .34, p.z + .5); ghost.add(label)
-    }
+    return { files, staged }
   }
 
   function fly(mesh, from, to, duration, done) {
@@ -236,11 +185,9 @@ export function createRepoView(scene, mat, { Git }) {
       tween.step(k)
       if (tween.t >= 1) { tweens.splice(i, 1); tween.done?.() }
     }
-    const pulse = .5 + Math.sin(performance.now() / 260) * .5
-    commitHead.emissiveIntensity = 2.6 + pulse
     // Conflicted files shake, so they're hard to miss.
     for (const mesh of conflicted) mesh.rotation.z = Math.sin(performance.now() / 45) * .08
   }
 
-  return { render, showGoal, update, folderAt, stageAt }
+  return { render, update, folderAt, stageAt }
 }

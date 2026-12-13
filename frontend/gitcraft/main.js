@@ -12,6 +12,8 @@ import { Player } from './player.js'
 import { createWorkbench } from './workbench.js'
 import { paletteFor } from './circuit.js'
 import { createRepoView } from './repoview.js'
+import { createScreen, areasOf } from './screen.js'
+import { createSound } from './sound.js'
 import { gitQuest, WORLDS } from '../git-lab-client.js'
 import { loadModel, createGitto, createCore, createCircuits, createGreenery, fallback, identityScreen, monitorScreen } from './props.js'
 
@@ -45,6 +47,9 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   renderer.toneMappingExposure = 1.05
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.shadowMap.enabled = true
+  renderer.shadowMap.autoUpdate = false
+  const dirtyShadows = () => { renderer.shadowMap.needsUpdate = true }
+  dirtyShadows()
   renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.info.autoReset = false
   const canvas = renderer.domElement
@@ -90,15 +95,15 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   scene.add(new THREE.HemisphereLight(0xffd9a8, 0x2a2018, .55))
 
   const sign = signs()
-  // GitCraft sign on the back wall, on a dark metal backing.
+  // GitCraft sign over the door on the front wall; the back wall holds the big screen.
   const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(6, 2.25), new THREE.MeshStandardMaterial({ map: sign.gitcraft, emissive: 0xffffff, emissiveMap: sign.gitcraft, emissiveIntensity: .9, roughness: .5 }))
-  signMesh.position.set(0, 5.75, ROOM.minZ + .17); signMesh.scale.setScalar(.68)
+  signMesh.position.set(0, 4.9, ROOM.maxZ - .17); signMesh.rotation.y = Math.PI; signMesh.scale.setScalar(.68)
   const backing = new THREE.Mesh(new THREE.BoxGeometry(6.3, 2.5, .12), mat.metal)
-  backing.position.set(0, 5.75, ROOM.minZ + .08); backing.scale.setScalar(.68)
+  backing.position.set(0, 4.9, ROOM.maxZ - .08); backing.scale.setScalar(.68)
   scene.add(backing, signMesh)
   for (const x of [-2.4, 2.4]) {
     const chain = new THREE.Mesh(new THREE.BoxGeometry(.05, 1.2, .05), mat.metal)
-    chain.scale.y = .5; chain.position.set(x * .68, 6.85, ROOM.minZ + .05); scene.add(chain)
+    chain.scale.y = .9; chain.position.set(x * .68, 6.4, ROOM.maxZ - .05); scene.add(chain)
   }
   // Holographic "Folder → Repository" screen on the left wall.
   const holo = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.62), new THREE.MeshBasicMaterial({ map: sign.holo, transparent: true, opacity: .92, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }))
@@ -147,7 +152,7 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   }
   // The repository core above the dais.
   const core = createCore(sign.branchMark)
-  core.group.position.set(daisAt.x, 2.0, daisAt.z)
+  core.group.position.set(daisAt.x, 1.6, daisAt.z)
   scene.add(core.group)
   // Circuits from the dais ports to the machines.
   // A decorative line from the dais to the desk terminal (the working circuit is on the right, by the station).
@@ -170,6 +175,10 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   gitto.root.position.set(3.1, 0, 3.0)
   gitto.root.rotation.y = -.5
   scene.add(gitto.root)
+  const blobTexture = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const r = g.createRadialGradient(32, 32, 4, 32, 32, 32); r.addColorStop(0, 'rgba(0,0,0,.55)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c) })()
+  const blob = size => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, depthWrite: false })); m.renderOrder = 1; scene.add(m); return m }
+  const gittoBlob = blob(1.1), playerBlob = blob(1.0)
+  gitto.root.traverse(o => { o.castShadow = false })
 
   // Objective marker: a small glowing diamond that floats over the current target.
   const marker = new THREE.Mesh(new THREE.OctahedronGeometry(.18), new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffaa33, emissiveIntensity: 5 }))
@@ -178,6 +187,7 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   // The player.
   const player = new Player(colliders)
   scene.add(player.model.root)
+  player.model.root.traverse(o => { o.castShadow = false })
 
   // ----- Missions: every Git Quest level, played in the lab ---------------------------------------------------------
   // The station runs commands on the same simulated Git as Git Quest (one engine, one source of truth), and each
@@ -189,10 +199,29 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   scene.add(stationLight)
   let flash = 0
   const flashStation = color => { stationLight.color.setHex(color); flash = 1 }
-  const repo = createRepoView(scene, mat, { Git })
+  const repo = createRepoView(scene, mat, { Git, coreAt: new THREE.Vector3(daisAt.x, 1.6, daisAt.z) })
+  const screen = createScreen(scene)
+  const sound = createSound()
+  const { shape } = gitQuest
+  let goalState = null
+  const showScreen = message => screen.show({ state, goal: goalState, title: level.title, areas: areasOf(state, Git),
+    matches: Boolean(goalState) && shape(state) === shape(goalState) }, message)
+  // A one-line headline for what a command just did, shown on the big screen.
+  function headline(prev) {
+    const fresh = Object.keys(state.commits).filter(id => !(id in prev.commits))
+    const index = id => 'C' + Object.keys(state.commits).indexOf(id)
+    if (!prev.initialized && state.initialized) return 'Repository created: .git is ready'
+    if (fresh.length) return `${state.commits[fresh[0]].parents.length > 1 ? 'Merge commit' : 'New commit'} ${index(fresh[0])} on ${state.head}`
+    const newBranch = Object.keys(state.branches).find(name => !(name in prev.branches))
+    if (newBranch) return `New branch ${newBranch}`
+    if (prev.head !== state.head) return `HEAD moved to ${state.head}`
+    if (prev.branches[state.head] !== state.branches[state.head]) return `${state.head} moved forward (fast-forward)`
+    if (prev.remote.branches.main !== state.remote.branches.main) return 'origin/main updated'
+    return null
+  }
   let level = null, state = null, step = 0, finished = false, dialogue = null, greeted = false
   const done = new Set(progressDone)
-  const speak = lines => { dialogue = { lines, index: 0 }; emit('say', { who: 'Gitto', text: lines[0], more: lines.length > 1 }) }
+  const speak = lines => { dialogue = { lines, index: 0, time: 0 }; emit('say', { who: 'Gitto', text: lines[0], more: lines.length > 1 }) }
   const failedOutput = text => /^(Try:|fatal|error|usage|Author identity unknown|Aborting|bash:|Nothing specified|CONFLICT|Automatic merge failed|! \[rejected\])/im.test(text) || /command not found|did not match any/.test(text)
   const stationSummary = () => {
     const git = new Git(state)
@@ -216,26 +245,29 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     emit('objective', {
       world: `World ${WORLDS.indexOf(level.world) + 1} · ${level.world.title}`, title: level.title, kind: level.type, index, total: LEVELS.length,
       steps: level.type === 'lesson' ? level.steps.map((s, i) => ({ text: s.try, done: i < step, current: i === step })) : [{ text: level.story, done: finished, current: !finished }],
-      detail: level.type === 'lesson' ? level.what : 'Make the history wall match the cyan goal frames. Blocks or terminal (T), any route works.',
+      detail: level.type === 'lesson' ? level.what : 'Make your tree match the GOAL on the big screen (G). Blocks or terminal (T), any route works.',
     })
   }
   function loadLevel(id) {
     level = LEVELS.find(item => item.id === id) || LEVELS[0]
     state = level.start(); step = 0; finished = false
     repo.render(state, null)
-    repo.showGoal(level.type === 'challenge' ? targetOf(level) : null)
+    goalState = level.type === 'challenge' ? targetOf(level) : null
+    showScreen()
+    dirtyShadows()
     stationSummary()
     refreshPalette()
     sendObjective()
     emit('level', { id: level.id })
     const intro = level.type === 'lesson'
       ? [level.what, level.under, `Build it with blocks, or press T and type it: ${level.steps[0].try}`]
-      : [level.story, 'The cyan frames on the history wall are the goal. Make your commits fit them, with blocks or the terminal (T).']
+      : [level.story, 'The big screen on the back wall shows your tree next to the goal. Press G to see it full size.']
     speak(greeted ? intro : ['Hey, welcome to GitCraft! I\'m Gitto. Everything here runs on a safe practice copy of Git.', ...intro])
     greeted = true
   }
   function completeLevel() {
     finished = true
+    setTimeout(() => sound.play('level'), 300)
     const index = LEVELS.indexOf(level), next = LEVELS[index + 1]
     const first = !done.has(level.id)
     done.add(level.id)
@@ -253,12 +285,16 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     emit('command', { text: line, output: text, ok: !failed })
     repo.render(state, prev)
     stationSummary()
+    showScreen(failed ? null : headline(prev))
+    dirtyShadows(); setTimeout(dirtyShadows, 1300)
     flashStation(failed ? 0xff3b30 : 0x39e875)
+    sound.play(failed ? 'error' : 'ok')
     if (finished) return
     if (level.type === 'lesson') {
       const current = level.steps[step]
       if (current && current.check(state, line)) {
         step++
+        sound.play('step')
         sendObjective()
         if (step < level.steps.length) { speak([current.explain, 'Next: ' + level.steps[step].try]); refreshPalette() }
         else speak([current.explain])
@@ -273,7 +309,7 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
 
   const bench = createWorkbench(scene, mat, colliders, {
     onToast: text => emit('toast', { text }),
-    onConnect: () => emit('toast', { text: 'Circuit connected: the platform can now reach the station.' }),
+    onConnect: () => { sound.play('connect'); emit('toast', { text: 'Circuit connected: the platform can now reach the station.' }) },
     onEdit: (index, value) => { if (document.pointerLockElement === canvas) document.exitPointerLock(); emit('edit', { index, value }) },
     onCommand: result => {
       if (result.ok) return execute(result.text)
@@ -286,15 +322,15 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   const interactables = [
     { id: 'gitto', label: 'Talk to Gitto', at: () => gitto.root.position, radius: 2.4, use() {
       speak(level.type === 'lesson' ? [level.what, level.under, step < level.steps.length ? 'Next: ' + level.steps[step].try : 'This level is done. Use the door or the Levels button to go on.']
-        : [level.story, 'Match the cyan frames on the history wall. Stuck? The terminal (T) shows Git\'s answers.'])
+        : [level.story, 'Compare your tree with the goal on the big screen (G). Stuck? The terminal (T) shows Git\'s answers.'])
     } },
-    { id: 'lever', label: 'Pull the RUN lever', at: () => bench.leverAt, radius: 1.6, use() { bench.pull() } },
+    { id: 'lever', label: 'Pull the RUN lever', at: () => bench.leverAt, radius: 1.6, use() { sound.play('run'); bench.pull() } },
     { id: 'station', label: 'Read the station', at: () => stationPos, radius: 2.8, use() {
       const status = state.initialized ? run(clone(state), 'git status') : 'Not a repository yet. Run git init to create one.'
       speak(['The station shows what Git knows right now:', String(status).replace(/<\/?[gry]>/g, '').split('\n').slice(0, 4).join(' · ')])
     } },
     { id: 'core', label: 'Look at the repository core', at: () => daisAt, radius: 2.6, use() {
-      speak([state.initialized ? 'The core is lit: this folder is a Git repository. Its hidden .git folder holds every commit on the history wall.' : 'The core is dark: this folder is not a repository yet. git init lights it up.'])
+      speak([state.initialized ? 'The core is lit: this folder is a Git repository. Its hidden .git folder holds every commit you see on the big screen.' : 'The core is dark: this folder is not a repository yet. git init lights it up.'])
     } },
     { id: 'chest', label: 'Look at the staging area', at: () => repo.stageAt, radius: 2.2, use() {
       speak(['This pad is the staging area. git add puts a copy of a file here; git commit saves everything on the pad as one snapshot.'])
@@ -316,6 +352,7 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     if (!dialogue) return false
     dialogue.index++
     if (dialogue.index >= dialogue.lines.length) { dialogue = null; emit('say', { text: null }); return true }
+    dialogue.time = 0
     emit('say', { who: 'Gitto', text: dialogue.lines[dialogue.index], more: dialogue.index < dialogue.lines.length - 1 })
     return true
   }
@@ -325,11 +362,12 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     if (event.code === 'Space') { if (!event.repeat) input.jump = true; event.preventDefault() }
     if (event.code === 'KeyE' && !event.repeat) {
       if (!advanceDialogue()) {
-        if (bench.use()) player.interact()
+        if (bench.use()) { player.interact(); if (bench.target?.kind === 'lever') sound.play('run') }
         else if (nearest) { player.interact(); nearest.use() }
       }
     }
     if (event.code === 'KeyV' && !event.repeat) { firstPerson = !firstPerson; emit('camera', { firstPerson }) }
+    if (event.code === 'KeyG' && !event.repeat) { if (document.pointerLockElement === canvas) document.exitPointerLock(); emit('screen') }
     const slotKeys = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal']
     if (slotKeys.includes(event.code)) select(slotKeys.indexOf(event.code))
     if (event.code === 'KeyT' && !event.repeat) { event.preventDefault(); if (document.pointerLockElement === canvas) document.exitPointerLock(); emit('terminal') }
@@ -346,11 +384,10 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   let dragging = false
   const onPointerDown = event => {
     canvas.focus({ preventScroll: true })
-    if (dialogue) { advanceDialogue(); return }
     // With the mouse captured, left-click places the selected block and right-click removes.
     if (document.pointerLockElement === canvas) {
-      if (event.button === 0 && bench.place(bench.palette[selected]?.id)) player.interact()
-      if (event.button === 2 && bench.remove()) player.interact()
+      if (event.button === 0 && bench.place(bench.palette[selected]?.id)) { player.interact(); sound.play('place'); dirtyShadows() }
+      if (event.button === 2 && bench.remove()) { player.interact(); sound.play('remove'); dirtyShadows() }
       return
     }
     if (canvas.requestPointerLock && event.pointerType === 'mouse') canvas.requestPointerLock()?.catch?.(() => {})
@@ -376,10 +413,12 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     const width = Math.max(1, container.clientWidth), height = Math.max(1, container.clientHeight)
     return { width, height }
   }
+  let resolution = 1
   function applyPreset(name) {
     const p = PRESETS[name] || PRESETS.medium
+    resolution = 1
     presetName = name in PRESETS ? name : 'medium'
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.pixelRatio))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.pixelRatio) * resolution)
     sun.shadow.mapSize.set(p.shadow, p.shadow)
     sun.shadow.map?.dispose(); sun.shadow.map = null
     lampLights.forEach((light, i) => { light.visible = i < p.lamps })
@@ -441,12 +480,16 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
   const timer = new THREE.Timer()
   timer.connect?.(document)
   const frameTimes = []
-  let elapsed = 0, autoChecked = false, fps = 0, lastPrompt = undefined
+  let elapsed = 0, autoChecked = false, fps = 0, lastPrompt = undefined, resolutionClock = 0
   function frame() {
     timer.update()
     const dt = Math.min(timer.getDelta(), .05)
     elapsed += dt
-    input.locked = !!dialogue
+    input.locked = false
+    if (dialogue) {
+      dialogue.time += dt
+      if (dialogue.time > 3.2 + dialogue.lines[dialogue.index].length * .045) advanceDialogue()
+    }
     player.update(dt, input, yaw)
     updateCamera(dt)
     // Gitto hovers and turns to face the player when near.
@@ -460,7 +503,7 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     }
     gitto.eyes.forEach(eye => { eye.scale.y = (t % 4) > 3.85 ? .15 : 1 })
     core.group.rotation.y += dt * .45
-    core.group.position.y = 2.0 + Math.sin(t * 1.4) * .08
+    core.group.position.y = 1.6 + Math.sin(t * 1.4) * .08
     core.light.intensity = 6 + Math.sin(t * 2.4) * 1.2
     circuits.update(dt)
     bench.update(dt)
@@ -468,6 +511,9 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     flash = Math.max(0, flash - dt * .8)
     stationLight.intensity = flash * 18
     repo.update(dt)
+    screen.update(dt)
+    playerBlob.position.set(player.position.x, player.position.y + .03, player.position.z)
+    gittoBlob.position.set(gitto.root.position.x, .03, gitto.root.position.z)
     // The marker floats over the platform while there is work to do.
     marker.visible = !finished
     marker.position.set(platformAt.x, 3.45 + Math.sin(t * 3) * .12, platformAt.z)
@@ -491,6 +537,13 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
       autoChecked = true
       if (fps < 38 && presetName !== 'low') applyPreset(presetName === 'high' ? 'medium' : 'low')
     }
+    resolutionClock += dt
+    if (resolutionClock > 1.5 && frameTimes.length >= 60) {
+      resolutionClock = 0
+      const base = Math.min(window.devicePixelRatio || 1, PRESETS[presetName].pixelRatio)
+      const next = fps < 48 ? Math.max(.55, resolution - .1) : fps > 58 && resolution < 1 ? Math.min(1, resolution + .05) : resolution
+      if (next !== resolution) { resolution = next; renderer.setPixelRatio(base * resolution); composer.setPixelRatio?.(base * resolution); resize() }
+    }
   }
 
   applyPreset(wanted || guessPreset(renderer))
@@ -505,6 +558,9 @@ export async function createGitCraft(container, { onEvent = () => {}, assets = '
     setValue: (index, value) => bench.setValue(index, value),
     select: index => select(index),
     run: line => execute(line),
+    get screenCanvas() { return screen.canvas },
+    get muted() { return sound.muted },
+    set muted(value) { sound.muted = value },
     loadLevel: id => loadLevel(id),
     get level() { return level.id },
     get preset() { return presetName },

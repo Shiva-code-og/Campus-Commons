@@ -274,7 +274,7 @@ export function createWorkbench(scene, mat, colliders, { onCommand, onEdit, onTo
   scene.add(pulseMesh)
   function startPulse(route, done) {
     const points = [new THREE.Vector3(slotX(2.5), .5, platform.z), ...route.map(([i, j]) => cellCenter(i, j).setY(.12))]
-    pulse = { curve: new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0), t: 0, duration: .2 * points.length, done }
+    pulse = { curve: new THREE.CatmullRomCurve3(points, false, 'catmullrom', 0), t: 0, duration: .12 * points.length, done }
     pulseMesh.visible = true
   }
 

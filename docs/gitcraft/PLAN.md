@@ -292,3 +292,38 @@ The game explains that the circuits are only a picture: the lever stands for pre
 | Browser playthrough (`gc-full.mjs`): level 1 with blocks, circuit and lever (reproducing the playtest bug, then the fix); levels 2–21 through the terminal; all 21 saved to the API; 1350 XP shown; level menu ticks; no console errors | All pass |
 | Backend suite | 40 pass, 1 skipped (Redis) |
 | Frame rate | 60 FPS on the RTX (High) and 60 FPS on the Intel UHD (Low) |
+
+## 12. Big screen, smoother play (second playtest)
+
+**What the playtest reported:**
+- The platform felt laggy.
+- Placing blocks and running commands felt thin.
+- It wasn't clear what Git was doing. Learn Git Branching was given as the reference for clarity.
+
+**Big screen (`gitcraft/screen.js`):**
+- It's a wall display on the back wall, and G or the 📺 button opens it full size.
+- It draws the repository as a commit graph. Commits are numbered C0, C1… in creation order, and arrows point to parents.
+- Branch labels show `*` on HEAD, and `origin/main` appears when there's a remote. In challenges the goal tree is drawn dashed beside yours, with "✓ matches".
+- A bottom strip lists the working directory, the staging area and the last commit.
+- Nodes and labels ease to their new places, and a headline shows each change ("New commit C3 on main", "HEAD moved to feature"). Merge conflicts get a red banner.
+- It is drawn in our own style; nothing is copied from Learn Git Branching.
+- The old 3D history wall is gone. The folder and staging pads stay, and on commit the staged files fly into the repository core.
+
+**Smoothness:**
+- **Gitto no longer freezes the player.** Lines advance on their own after a reading pause, and E skips ahead. This was the main source of the laggy feel.
+- **Shadows are drawn once** and redrawn only when the room changes. Moving characters use soft blob shadows. Draw calls dropped from about 415 to about 260 on High and from about 215 to about 137 on Low.
+- **Dynamic resolution:** the pixel ratio drops step by step (down to 55%) when frames run slow, and rises again when there's headroom.
+- **The screen canvas redraws at most 30 times a second,** only while something moves, at 72% resolution.
+- **The RUN pulse is faster:** about 0.7 s instead of 1.8 s.
+
+**Sound:** effects for placing, removing, RUN, connecting, success, error, finishing a step and finishing a level, all synthesised with Web Audio. A 🔊 button mutes them.
+
+**Frame rate at 1920×1080** (`gc-perf.mjs`, timed with requestAnimationFrame, no screenshots):
+
+| Situation | RTX, High | Intel UHD, Low |
+|---|---|---|
+| Idle | 60 FPS | 60 FPS |
+| Placing blocks | 60 FPS | 60 FPS |
+| Running commands while the screen animates | 60 FPS | 57 FPS, with a short hitch per command |
+
+The full playthrough (`gc-full.mjs`) passes. It also checks the full-size screen and the frame rate while blocks are placed.
