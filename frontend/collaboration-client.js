@@ -191,16 +191,35 @@ export async function collaboration(context) {
       connection_accepted: 'Connection accepted by',
     }
     async function refreshUpdates() {
-      const { notifications, unread } = await api('notifications')
+      const [{ notifications, unread }, { connections }, { invitations }] = await Promise.all([api('notifications'), api('connections'), api('invitations')])
+      const pendingFrom = new Set(connections.filter(item => item.status === 'pending' && item.sender !== me).map(item => item.id))
+      const invitedTo = new Set(invitations.map(item => item.id))
+      const quickActions = item => item.kind === 'connection_request' && pendingFrom.has(item.subject)
+        ? `<button class="primary" data-quick="connection" data-target="${safe(item.subject)}" data-answer="accepted">Accept</button><button data-quick="connection" data-target="${safe(item.subject)}" data-answer="declined">Decline</button>`
+        : item.kind === 'team_invite' && invitedTo.has(item.subject)
+        ? `<button class="primary" data-quick="team" data-target="${safe(item.subject)}" data-answer="accepted">Join</button><button data-quick="team" data-target="${safe(item.subject)}" data-answer="declined">Decline</button>`
+        : ''
       show(`${title('Updates', 'Team and connection activity.')}<div id="push-card"></div><section class="panel stack">
         <div class="actions"><button id="notification-settings" type="button">Delivery preferences</button>
         ${unread ? '<button id="mark-updates" type="button">Mark all as read</button>' : ''}</div>
         ${notifications.map(item => `<article class="heading">
           <div><h2>${safe(descriptions[item.kind])} ${safe(item.label || 'a workspace')}</h2>
           <p class="muted">${safe(ago(item.created))}${item.seen ? '' : ' · <b class="unread-dot">New</b>'}</p></div>
-          ${link(item.kind.startsWith('team_') ? teamURL(item.subject) : url('network'), 'Open')}</article>`).join('') ||
+          <div class="actions update-actions">${quickActions(item)}${link(item.kind.startsWith('team_') ? teamURL(item.subject) : item.kind.startsWith('connection') ? url('profile', item.subject) : url('network'), 'Open')}</div></article>`).join('') ||
           empty('You’re all caught up.')}</section>`)
       pushControls?.render(app.querySelector('#push-card'))
+      for (const control of app.querySelectorAll('[data-quick]')) control.addEventListener('click', async () => {
+        for (const sibling of control.parentElement.querySelectorAll('[data-quick]')) sibling.disabled = true
+        try {
+          if (control.dataset.quick === 'connection') await api('connections/' + part(control.dataset.target), 'POST', { decision: control.dataset.answer })
+          else await api('teams/' + part(control.dataset.target) + '/requests', 'POST', { decision: control.dataset.answer })
+          notify(control.dataset.answer === 'accepted' ? (control.dataset.quick === 'team' ? 'You joined the team.' : 'Connection accepted.') : 'Declined.')
+          await refreshUpdates()
+        } catch (error) {
+          notify(error.message)
+          for (const sibling of control.parentElement.querySelectorAll('[data-quick]')) sibling.disabled = false
+        }
+      })
       app.querySelector('#notification-settings').addEventListener('click', async () => {
         try {
           const { preferences } = await api('notifications/preferences')
@@ -245,21 +264,34 @@ export async function collaboration(context) {
   }
   function listing(team) {
     const workspace = team?.private_workspace || page === 'workspaces'
-    dialog(team ? 'Edit workspace' : workspace ? 'Create a workspace' : 'Create a team',
-      (team ? '' : text('title', workspace ? 'Workspace name' : 'Team name', 120, true) +
+    const visibility = team ? '' : `<div><p class="scheduler-label" id="team-visibility">Who can join?</p>
+      <div class="visibility-options" role="radiogroup" aria-labelledby="team-visibility">
+        <label class="visibility-option"><input type="radio" name="visibility" value="public" ${workspace ? '' : 'checked'}>
+          <span><b>🌐 Public</b><small>Anyone can find it and request to join. You approve requests.</small></span></label>
+        <label class="visibility-option"><input type="radio" name="visibility" value="private" ${workspace ? 'checked' : ''}>
+          <span><b>🔒 Private</b><small>Hidden from others. People join only when you invite them. Gets channels, files and meetings.</small></span></label>
+      </div></div>`
+    dialog(team ? 'Edit workspace' : 'Create a team or workspace',
+      (team ? '' : visibility + text('title', 'Name', 120, true) +
         '<label>Maximum team size<input name="capacity" type="number" min="2" max="25" value="4" required></label>') +
       area('description', 'Project or problem statement', 1800, true, team?.description) +
       text('roles', 'Roles you are recruiting for', 350, false, team?.roles) +
       text('repository', 'Repository HTTPS link', 500, false, team?.repository) +
-      (workspace ? text('meetingUrl', 'External meeting URL (optional)', 500, false, team?.meeting_url) : ''),
-      team ? 'Save workspace' : workspace ? 'Create workspace' : 'Create team',
+      (team ? (team.private_workspace ? text('meetingUrl', 'External meeting URL (optional)', 500, false, team?.meeting_url) : '')
+        : `<div data-private-only ${workspace ? '' : 'hidden'}>${text('meetingUrl', 'External meeting URL (optional)', 500, false, '')}</div>`),
+      team ? 'Save' : 'Create',
       async fields => {
+        const isPrivate = team ? team.private_workspace : fields.visibility === 'private'
+        const { visibility: _, ...rest } = fields
         const result = await api(team ? 'teams/' + part(team.id) : 'teams', team ? 'PUT' : 'POST', {
-          ...fields, hackathon: page === 'hackathons' ? id : undefined, privateWorkspace: workspace,
+          ...rest, hackathon: page === 'hackathons' ? id : undefined, privateWorkspace: isPrivate,
         })
         if (team) reload()
         else location.assign(teamURL(result.id))
       })
+    for (const option of modal.querySelectorAll('[name="visibility"]')) option.addEventListener('change', () => {
+      modal.querySelector('[data-private-only]').hidden = modal.querySelector('[name="visibility"]:checked').value !== 'private'
+    })
   }
   if (page === 'matching') {
     const { ai } = await api('matching')
@@ -538,15 +570,51 @@ export async function collaboration(context) {
       async fields => { await api(base + '/requests', 'POST', { ...fields, decision: 'join' }); reload() }))
     app.querySelector('#edit-team')?.addEventListener('click', () => listing(team))
     app.querySelector('#invite-team')?.addEventListener('click', async () => {
-      try {
-        const { people } = await api('people')
-        if (!people.length) { notify('No other student profiles are available.'); return }
-        const memberIds = new Set(members.map(member => member.id))
-        const options = people.filter(person => !memberIds.has(person.id)).map(person => `<option value="${safe(person.id)}">${safe(person.name)} · ${safe(person.college)}</option>`).join('')
-        if (!options) { notify('Everyone in this list already belongs to the team.'); return }
-        dialog('Invite a student', `<label>Student<select name="student" required>${options}</select></label>` + text('role', 'Proposed role', 80), 'Send invitation',
-          async fields => { await api(base + '/requests', 'POST', { ...fields, decision: 'invite' }); reload() })
-      } catch (error) { notify(error.message) }
+      const memberIds = new Set(members.map(member => member.id))
+      const pendingIds = new Set(requests.filter(request => request.direction === 'invite').map(request => request.student))
+      openDialog(team.private_workspace ? 'Invite to this private workspace' : 'Invite to this team', `<div class="stack invite-picker">
+        <input type="search" id="invite-search" placeholder="Search by name, college or skill" maxlength="120" aria-label="Search students">
+        <label>Proposed role<input id="invite-role" maxlength="80" placeholder="Member"></label>
+        <p class="pilot-label" id="invite-heading">Your connections</p>
+        <div id="invite-results" class="invite-results" role="list"><p class="muted">Loading…</p></div></div>`)
+      const results = modal.querySelector('#invite-results'), heading = modal.querySelector('#invite-heading')
+      const initialsOf = name => String(name || '?').trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
+      const render = people => {
+        results.innerHTML = people.map(person => {
+          const state = memberIds.has(person.id) ? 'Member' : pendingIds.has(person.id) ? 'Invited' : ''
+          return `<div class="invite-row" role="listitem"><span class="avatar network-avatar" aria-hidden="true">${safe(initialsOf(person.name))}</span>
+            <span class="invite-who"><strong>${safe(person.name)}</strong><small>${safe(person.college || '')}</small></span>
+            ${state ? `<span class="badge badge-muted">${state}</span>` : `<button type="button" class="primary" data-invite="${safe(person.id)}">Invite</button>`}</div>`
+        }).join('') || '<p class="muted">No students found. Try another name.</p>'
+      }
+      const connections = (await api('connections').catch(() => ({ connections: [] }))).connections.filter(item => item.status === 'accepted')
+      render(connections)
+      if (!connections.length) heading.textContent = 'Search for a student to invite'
+      let timer
+      modal.querySelector('#invite-search').addEventListener('input', event => {
+        clearTimeout(timer)
+        const query = event.target.value.trim()
+        timer = setTimeout(async () => {
+          if (!query) { heading.textContent = 'Your connections'; render(connections); return }
+          heading.textContent = 'Search results'
+          try { render((await api('people?q=' + part(query))).people) } catch (error) { results.innerHTML = `<p class="muted">${safe(error.message)}</p>` }
+        }, 300)
+      })
+      let sent = 0
+      results.addEventListener('click', async event => {
+        const button = event.target.closest('[data-invite]')
+        if (!button) return
+        button.disabled = true
+        try {
+          await api(base + '/requests', 'POST', { decision: 'invite', student: button.dataset.invite, role: modal.querySelector('#invite-role').value.trim() || 'Member' })
+          pendingIds.add(button.dataset.invite)
+          sent++
+          button.replaceWith(Object.assign(document.createElement('span'), { className: 'badge', textContent: 'Invited ✓' }))
+          notify('Invitation sent.')
+        } catch (error) { notify(error.message); button.disabled = false }
+      })
+      modal.addEventListener('close', () => { if (sent) reload() }, { once: true })
+      modal.querySelector('#invite-search').focus()
     })
     for (const control of app.querySelectorAll('[data-decision]')) control.addEventListener('click', async () => {
       control.disabled = true
