@@ -99,7 +99,9 @@ async function api(path, method = 'GET', data, requestHeaders) {
     method, headers,
     body: data === undefined ? undefined : JSON.stringify(data),
   })
-  const result = await response.json()
+  const result = await response.json().catch(() => null)
+  if (!result) throw Object.assign(new Error(response.status >= 500 || response.status === 0
+    ? 'Campus Commons is restarting. Try again in a few seconds.' : 'Something went wrong. Please try again.'), { status: response.status })
   if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status })
   return result
 }
@@ -132,6 +134,36 @@ async function installApp() {
   installPrompt = null
   for (const control of document.querySelectorAll('.install-app')) control.setAttribute('hidden', '')
 }
+// Mobile install banner: one-tap install on Android/Chrome, step-by-step help on iPhone (Safari has no install prompt).
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+const isMobile = matchMedia('(max-width: 760px), (pointer: coarse)').matches
+function installBanner() {
+  if (standalone || !isMobile || Number(localStorage.getItem('install-dismissed') || 0) > Date.now()) return
+  if (document.querySelector('.install-banner')) return
+  const canPrompt = Boolean(installPrompt)
+  if (!canPrompt && !isIOS) return  // other browsers: wait for beforeinstallprompt, which calls this again
+  const banner = document.createElement('aside')
+  banner.className = 'install-banner'
+  banner.setAttribute('aria-label', 'Install Campus Commons')
+  banner.innerHTML = `<img src="/icons/icon-192.png" alt="" width="44" height="44">
+    <div><strong>Get the Campus Commons app</strong><small>${canPrompt ? 'Faster, full screen, with notifications.' : 'Opens full screen from your home screen, with notifications.'}</small></div>
+    <button type="button" class="primary" data-install>${canPrompt ? 'Install' : 'How?'}</button>
+    <button type="button" class="install-close" data-dismiss aria-label="Not now">✕</button>`
+  document.body.append(banner)
+  document.body.classList.add('has-install-banner')
+  const close = days => { localStorage.setItem('install-dismissed', String(Date.now() + days * 864e5)); banner.remove(); document.body.classList.remove('has-install-banner') }
+  banner.querySelector('[data-dismiss]').addEventListener('click', () => close(14))
+  banner.querySelector('[data-install]').addEventListener('click', async () => {
+    if (installPrompt) { await installApp(); close(60); return }
+    openDialog('Add to your home screen', `<ol class="ios-steps">
+      <li>Tap the <b>Share</b> button <span class="ios-share" aria-hidden="true">⬆</span> at the bottom of Safari.</li>
+      <li>Scroll down and tap <b>Add to Home Screen</b> <span aria-hidden="true">＋</span>.</li>
+      <li>Tap <b>Add</b>. Open Campus Commons from your home screen, then turn on notifications in Updates.</li></ol>
+      <p class="muted">Using Chrome on iPhone? Open this page in Safari first.</p>`)
+  })
+}
+window.addEventListener('beforeinstallprompt', () => setTimeout(installBanner, 0))
 const urlKey = base64 => Uint8Array.from(atob((base64 + '='.repeat((4 - base64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0))
 const pushControls = {
   async state() {
@@ -865,8 +897,28 @@ app.addEventListener('click', async event => {
   finally { button.disabled = false }
 })
 
+// The free server sleeps and restarts now and then. Instead of failing, show a friendly screen and retry.
+async function loadSession() {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch('/api/session', { cache: 'no-store' })
+      if (response.status >= 500) throw new Error('unavailable')
+      return await response.json()
+    } catch {
+      if (attempt === 0) {
+        app.innerHTML = `<div class="waking" role="status"><span class="loading-spinner" aria-hidden="true"></span>
+          <h1>Waking up Campus Commons…</h1><p class="muted">This can take up to a minute after a quiet period or an update. We'll connect automatically.</p></div>`
+        document.body.classList.remove('app-starting')
+      }
+      if (attempt >= 20) throw new Error('Campus Commons is taking too long to respond. Check your internet connection and reload the page.')
+      await new Promise(resolve => setTimeout(resolve, Math.min(1500 * 1.4 ** attempt, 6000)))
+    }
+  }
+}
+
+setTimeout(installBanner, 2500)
 try {
-  session = await api('session')
+  session = await loadSession()
   if (!session.signedIn) {
     document.body.classList.add('public-theme')
     app.classList.add('welcome')

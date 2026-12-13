@@ -1208,3 +1208,20 @@ dialog:has(.composer) { width: min(640px, calc(100% - 32px)); }
 .update-actions { flex-wrap: nowrap; }
 .update-actions button, .update-actions .button { min-height: 36px; padding: .3rem .8rem; }
 @media (max-width: 620px) { .visibility-options { grid-template-columns: 1fr; } .update-actions { flex-wrap: wrap; } }
+
+/* ---------- Waking-up screen and mobile install banner ---------- */
+.waking { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 18vh 20px; }
+.waking h1 { font-size: 1.5rem; margin: 8px 0 0; }
+.waking p { max-width: 36ch; margin: 0; }
+.install-banner { position: fixed; z-index: 45; left: 10px; right: 10px; bottom: calc(72px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 12px;
+  padding: 10px 10px 10px 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 12px 34px #161a2733; animation: page-in .35s var(--ease) both; }
+.public-theme .install-banner { bottom: calc(12px + env(safe-area-inset-bottom)); }
+.install-banner img { border-radius: 11px; flex: none; }
+.install-banner > div { display: grid; flex: 1; min-width: 0; }
+.install-banner strong { font-size: .95rem; }
+.install-banner small { color: var(--muted); font-size: .8rem; line-height: 1.35; }
+.install-banner .primary { min-height: 38px; padding: .3rem 1rem; border-radius: 999px; flex: none; }
+.install-close { min-height: 32px !important; width: 32px; padding: 0 !important; border: 0 !important; background: transparent !important; color: var(--muted); flex: none; }
+.ios-steps { display: grid; gap: 12px; padding-left: 1.2em; margin: 0 0 12px; line-height: 1.5; }
+.ios-share { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: .8rem; }
+@media (min-width: 761px) and (pointer: fine) { .install-banner { display: none; } }
