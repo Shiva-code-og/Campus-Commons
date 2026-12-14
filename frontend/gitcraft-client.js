@@ -7,8 +7,8 @@ export async function gitcraft({ params, show, safe, api, notify }) {
   const webgl2 = (() => { try { return !!document.createElement('canvas').getContext('webgl2') } catch { return false } })()
   if (touchOnly || !webgl2) {
     show(`<section class="hero"><h1>GitCraft 3D</h1><p>${touchOnly ? 'GitCraft needs a keyboard and mouse, so it runs on laptops and desktops.' : 'This browser can\'t run 3D graphics (WebGL 2 is off or unsupported).'}
-      Git Quest teaches the same commands and works everywhere.</p></section>
-      <section class="panel gc-lite"><a class="button primary" href="/?page=git-lab">Play Git Quest →</a></section>`)
+      Learn Git teaches the same commands and works on phones.</p></section>
+      <section class="panel gc-lite"><a class="button primary" href="/?page=git-lab">Learn Git →</a></section>`)
     return
   }
   const progress = await api('git-lab').catch(() => ({ levels: [] }))
@@ -69,7 +69,7 @@ export async function gitcraft({ params, show, safe, api, notify }) {
         <button class="gc-start" id="gc-start" type="button" hidden><b>Click to play</b><span>Mouse to look around · WASD to move · E to interact · T for terminal</span></button>
       </div>
     </div>
-    <p class="gc-note muted">GitCraft uses the same levels and XP as Git Quest. On a phone? <a href="/?page=git-lab">Play Git Quest</a>.</p>
+    <p class="gc-note muted">GitCraft uses the same levels and XP as <a href="/?page=git-lab">Learn Git</a>, which also works on phones.</p>
   </section>`)
 
   const screen = $('gc-screen')

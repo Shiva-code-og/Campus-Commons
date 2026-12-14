@@ -45,30 +45,39 @@ function navIcon(key) {
 }
 
 function workspaceNavigation() {
-  const groups = [
-    ['Community', [['feed', 'Feed'], ['people', 'Discover'], ['campuses', 'Campuses'], ['network', 'Network'], ['pilot', 'Campus pilot']]],
-    ['Build', [['projects', 'Projects'], ['workspaces', 'Workspaces'], ['hackathons', 'Hackathons'], ['opportunities', 'Opportunities'], ['matching', 'Matching'], ['git-lab', 'Git Lab'], ['growth', 'Growth']]],
-    ['Personal', [['messages', 'Messages'], ['notifications', 'Updates'], ['saved', 'Saved'], ['profile', 'Profile']]],
-    ...(session.moderator ? [['Admin', [['moderation', 'Moderation']]]] : []),
+  // Five sections instead of a long list. Only the open section shows its pages (also as tabs above the page).
+  const sections = [
+    ['Home', [['feed', 'Feed'], ['saved', 'Saved']]],
+    ['People', [['people', 'Discover'], ['network', 'Network'], ['campuses', 'Campuses']]],
+    ['Build', [['projects', 'Projects'], ['workspaces', 'Workspaces'], ['hackathons', 'Hackathons'], ['matching', 'Matching']]],
+    ['Opportunities', [['opportunities', 'Opportunities'], ['growth', 'Growth']]],
+    ['Learn', [['git-lab', 'Learn Git'], ['gitcraft', 'GitCraft 3D']]],
   ]
-  const active = { edit: 'profile', team: 'projects', 'git-quest': 'git-lab', gitcraft: 'git-lab' }[page] || page
-  const section = groups.find(([, links]) => links.some(([key]) => key === active))
-  const label = section?.[1].find(([key]) => key === active)?.[1] || 'AI settings'
+  const you = [['messages', 'Messages'], ['notifications', 'Updates'], ['profile', 'Profile']]
+  const more = [['pilot', 'Campus pilot'], ...(session.moderator ? [['moderation', 'Moderation']] : [])]
+  const active = { edit: 'profile', team: 'projects', 'git-quest': 'git-lab' }[page] || page
+  const section = sections.find(([, links]) => links.some(([key]) => key === active))
+  const label = [...sections.flatMap(([, links]) => links), ...you, ...more].find(([key]) => key === active)?.[1] || 'AI settings'
+  const href = key => key === 'feed' ? '/' : '/?page=' + key
+  const link = ([key, name], extra = '') => `<a href="${href(key)}" ${active === key ? 'aria-current="page"' : ''} ${extra}>${navIcon(key)}${name}${['messages', 'notifications'].includes(key) ? `<small id="${key}-count" hidden></small>` : ''}</a>`
   const brand = document.querySelector('.brand')
   const search = document.querySelector('#quick-search')
 
   app.insertAdjacentHTML('beforebegin', `<aside class="workspace-sidebar">
     <div class="workspace-brand"></div><div class="workspace-search"></div>
     <nav class="app-rail" id="workspace-navigation" aria-label="Workspace">
-      ${groups.map(([group, links]) => `<div class="nav-group"><p>${group}</p>
-        ${links.map(([key, name]) => `<a href="${key === 'feed' ? '/' : '/?page=' + key}" ${active === key ? 'aria-current="page"' : ''}>
-          ${navIcon(key)}${name}${['messages', 'notifications'].includes(key) ? `<small id="${key}-count" hidden></small>` : ''}</a>`).join('')}
-      </div>`).join('')}
+      <div class="nav-group nav-sections">${sections.map(([name, links]) => {
+        const open = section?.[0] === name
+        return `<a href="${href(links[0][0])}" class="nav-section${open ? ' is-open' : ''}" ${open && links[0][0] === active ? 'aria-current="page"' : ''}>${navIcon(links[0][0])}${name}</a>
+          ${open && links.length > 1 ? `<div class="nav-sub">${links.map(item => `<a href="${href(item[0])}" ${active === item[0] ? 'aria-current="page"' : ''}>${item[1]}</a>`).join('')}</div>` : ''}`
+      }).join('')}</div>
+      <div class="nav-group"><p>You</p>${you.map(item => link(item)).join('')}</div>
+      <div class="nav-group nav-more"><p>More</p>${more.map(item => link(item)).join('')}</div>
       <div class="nav-group nav-account"><p>Account</p></div>
     </nav></aside>
     <div class="drawer-backdrop" hidden></div>
-    <nav class="mobile-tabs" aria-label="Quick navigation">${[['feed', 'Feed'], ['people', 'Discover'], ['messages', 'Messages'], ['notifications', 'Updates'], ['profile', 'Profile']]
-      .map(([key, name]) => `<a href="${key === 'feed' ? '/' : '/?page=' + key}" ${active === key ? 'aria-current="page"' : ''}>${navIcon(key)}<span>${name}</span>
+    <nav class="mobile-tabs" aria-label="Quick navigation">${[['feed', 'Home'], ['people', 'People'], ['git-lab', 'Learn'], ['messages', 'Messages'], ['notifications', 'Updates']]
+      .map(([key, name]) => `<a href="${href(key)}" ${active === key || (key !== 'feed' && sections.find(([, l]) => l.some(([k]) => k === key))?.[1].some(([k]) => k === active)) ? 'aria-current="page"' : ''}>${navIcon(key)}<span>${name}</span>
         ${['messages', 'notifications'].includes(key) ? `<small data-count="${key}" hidden></small>` : ''}</a>`).join('')}</nav>`)
   document.querySelector('.workspace-brand').append(brand)
   document.querySelector('.workspace-search').append(search)
@@ -76,8 +85,10 @@ function workspaceNavigation() {
   search.querySelector('button').innerHTML = navIcon('people')
   nav.insertAdjacentHTML('beforebegin', `<div class="workspace-location">
     <button type="button" class="workspace-menu" aria-controls="workspace-sidebar" aria-expanded="false" aria-label="Open menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    <span class="workspace-section">${section?.[0] || 'Account'}</span><span class="workspace-divider" aria-hidden="true">/</span><strong>${label}</strong>
+    <span class="workspace-section">${section?.[0] || 'You'}</span><span class="workspace-divider" aria-hidden="true">/</span><strong>${label}</strong>
   </div>`)
+  if (section && section[1].length > 1 && !['gitcraft', 'git-quest'].includes(page)) document.querySelector('.workspace-location').insertAdjacentHTML('beforeend', `<nav class="section-tabs" aria-label="${section[0]}">${section[1].map(([key, name]) =>
+    `<a href="${href(key)}" ${active === key ? 'aria-current="page"' : ''}>${name}</a>`).join('')}</nav>`)
   const sidebar = document.querySelector('.workspace-sidebar')
   sidebar.id = 'workspace-sidebar'
   const menu = document.querySelector('.workspace-menu')
@@ -520,6 +531,10 @@ async function feed() {
       <div><h1 tabindex="-1">${safe(saved ? 'Saved posts' : current || 'Community feed')}</h1>
       <p class="muted">${saved ? 'Revisit the posts you bookmarked.' : 'See what students are building and join the conversation.'}</p></div>
       ${saved ? '' : '<button class="primary" data-action="compose"><span aria-hidden="true">＋</span> Create post</button>'}</div>
+      ${!saved && !current && !offset && localStorage.getItem('start-here') !== 'hidden' ? `<section class="start-here" aria-label="Start here"><header><b>👋 Start here</b><button type="button" class="start-hide" aria-label="Hide this">✕</button></header>
+        <ol>${[[Boolean(session.profile?.bio), '/?page=edit', 'Add a short bio and your skills'],
+          [false, '/?page=people', 'Find students from your college'], [false, '/?page=hackathons', 'Join a hackathon or project team'], [false, '/?page=git-lab', 'Learn Git in 2 minutes']]
+          .map(([ok, link, text]) => `<li class="${ok ? 'is-done' : ''}"><a href="${link}">${ok ? '✓ ' : ''}${text}</a></li>`).join('')}</ol></section>` : ''}
       <nav class="sidebar" aria-label="Post categories">
       ${['', ...session.categories].map(category => `<a href="${category ? '/?category=' + part(category) : '/'}" ${!saved && category === current ? 'aria-current="page"' : ''}>${safe(category || 'All posts')}</a>`).join('')}
       </nav>
@@ -1030,8 +1045,8 @@ try {
       await gitcraft({params,show,safe,api,notify})
     }
     else if (page === 'git-lab' || page === 'git-quest') {
-      const { gitLab } = await import('/git-lab-client.js')
-      await gitLab({app,params,page,show,api,safe,notify,session})
+      const { learn } = await import('/learn-client.js')
+      await learn({params,show,safe,api,notify,session})
     }
     else if (page === 'pilot') {
       const { pilot } = await import('/pilot-client.js')
@@ -1061,3 +1076,10 @@ try {
     }
   }
 } catch (error) { show(empty(error.message || 'Campus Commons could not load. Reload to try again.')) }
+
+// The feed's "Start here" card can be hidden for good.
+document.addEventListener('click', event => {
+  if (!event.target.closest('.start-hide')) return
+  localStorage.setItem('start-here', 'hidden')
+  event.target.closest('.start-here')?.remove()
+})
