@@ -1,11 +1,12 @@
 // Git Lab ("Learn"): learn Git in small steps on one simple screen. Works on phones and laptops.
-//   Home:    one Continue button, a short path of levels, and two optional extras (GitCraft 3D, real Git setup).
+//   Home:    one Continue button, a short path of levels, and two optional extras (Git Rush, real Git setup).
 //   Lesson:  what to do (and what each word means) → build the command by tapping words or typing → run it →
 //            the picture shows what Git did, and a short sentence explains it.
 //   Setup:   install Git and connect GitHub on your own computer, step by step, with a check at the end.
 import { gitQuest, WORLDS } from '/git-lab-client.js'
 import { createGitView, areasOf } from '/git-view.js'
 import { explainLine, tokenize } from '/git-words.js'
+import { icon, PART_ICONS } from '/icons.js'
 
 const { run, LEVELS, Git, targetOf, levelDone, shape } = gitQuest
 const xpOf = level => level.type === 'lesson' ? 50 : 100
@@ -21,6 +22,8 @@ export async function learn({ params, show, safe, api, notify, session }) {
   const colour = text => safe(text).replace(/&lt;(\/?)([gry])&gt;/g, (match, close, kind) => close ? '</span>' : `<span class="t-${kind}">`)
   const view = params.get('view')
   if (view === 'setup') return setup()
+  const partId = params.get('part')
+  if (partId && WORLDS.some(world => world.id === partId)) return part(WORLDS.find(world => world.id === partId))
   const levelId = params.get('level')
   if (levelId && LEVELS.some(level => level.id === levelId)) return lesson(LEVELS.find(level => level.id === levelId))
   return home()
@@ -33,21 +36,21 @@ export async function learn({ params, show, safe, api, notify, session }) {
       <header class="ln-hero"><div><h1>Learn Git</h1><p>Short steps. Type or tap a command, watch what Git does. Works on your phone.</p></div>
         <div class="ln-stats"><b>${xp}</b><span>XP</span><b>${done.size}/${LEVELS.length}</b><span>levels</span></div></header>
       <a class="ln-continue" href="/?page=git-lab&level=${(next || LEVELS[0]).id}">
-        <span class="ln-continue-icon" aria-hidden="true">${next ? '▶' : '🏆'}</span>
+        <span class="ln-continue-icon">${icon(next ? 'play' : 'trophy')}</span>
         <span><small>${next ? (done.size ? 'Continue' : 'Start here') : 'All levels done! Replay any'}</small><b>${safe((next || LEVELS[0]).title)}</b>
           <em>${safe((next || LEVELS[0]).world.title)} · ${(next || LEVELS[0]).type === 'lesson' ? 'about 2 minutes' : 'challenge'}</em></span>
         <progress max="${LEVELS.length}" value="${done.size}" aria-label="Progress"></progress></a>
       <ol class="ln-path">${WORLDS.map((world, w) => {
         const finished = world.levels.filter(level => done.has(level.id)).length
-        return `<li class="ln-world${finished === world.levels.length ? ' is-done' : ''}"><header><span aria-hidden="true">${world.emoji}</span><div><small>Part ${w + 1}</small><h2>${safe(world.title)}</h2></div><b>${finished}/${world.levels.length}</b></header>
-          <ol>${world.levels.map(level => `<li><a href="/?page=git-lab&level=${level.id}" class="ln-node${done.has(level.id) ? ' is-done' : ''}${next?.id === level.id ? ' is-next' : ''}">
+        return `<li class="ln-world${finished === world.levels.length ? ' is-done' : ''}"><header>${icon(...PART_ICONS[world.id])}<div><small>Part ${w + 1}</small><h2>${safe(world.title)}</h2></div><b>${finished}/${world.levels.length}</b></header>
+          <ol><li><a href="/?page=git-lab&part=${world.id}" class="ln-node ln-watch${localStorage.getItem('ln-watched-' + world.id) ? ' is-seen' : ''}"><i aria-hidden="true">${icon('eye')}</i><span>Watch first: every command + a simulation</span></a></li>${world.levels.map(level => `<li><a href="/?page=git-lab&level=${level.id}" class="ln-node${done.has(level.id) ? ' is-done' : ''}${next?.id === level.id ? ' is-next' : ''}">
             <i aria-hidden="true">${done.has(level.id) ? '✓' : level.type === 'lesson' ? '' : '★'}</i><span>${safe(level.title.replace(/^Challenge: /, ''))}</span>${level.type === 'challenge' ? '<small>Challenge</small>' : ''}</a></li>`).join('')}</ol></li>`
       }).join('')}</ol>
       <div class="ln-extras">
-        <a class="ln-extra" href="/?page=gitcraft"><span aria-hidden="true">🎮</span><b>Play in 3D</b><small>The same levels as a game world. Laptop with keyboard and mouse.</small></a>
-        <a class="ln-extra" href="/?page=git-lab&view=setup"><span aria-hidden="true">💻</span><b>Use Git on your computer</b><small>Optional: install Git and connect GitHub, step by step.${progress.github_verified_at ? ' ✅ Done' : ''}</small></a>
+        <a class="ln-extra" href="/?page=git-rush">${icon('gamepad', 'violet')}<b>Play Git Rush</b><small>A 3D survival game: run through the wall with the right next command. Phones too.</small></a>
+        <a class="ln-extra" href="/?page=git-lab&view=setup">${icon('laptop', 'blue')}<b>Use Git on your computer</b><small>Optional: install Git and connect GitHub, step by step.${progress.github_verified_at ? ' ✅ Done' : ''}</small></a>
       </div>
-      <details class="ln-board"><summary>🏆 Leaderboard and badges</summary>
+      <details class="ln-board"><summary>${icon('trophy', 'amber')} Leaderboard and badges</summary>
         <div class="ln-badges">${progress.badges?.length ? progress.badges.map(badge => `<span>${badge.emoji} ${safe(badge.title)}</span>`).join('') : '<p class="muted">Finish "Save a snapshot" to earn your first badge.</p>'}</div>
         <ol class="ln-board-list" id="ln-board"><li class="muted">Loading…</li></ol>
         <label class="ln-optout"><input type="checkbox" id="ln-onboard" ${progress.on_board === false ? '' : 'checked'}> Show me on the leaderboard and my badges on my profile</label></details>
@@ -133,7 +136,8 @@ export async function learn({ params, show, safe, api, notify, session }) {
           <details class="ln-words"${firstWorld || step === 0 ? ' open' : ''}><summary>What does each word mean?</summary>
             <dl>${explainLine(current.try).map(w => `<dt>${safe(w.word)}</dt><dd>${safe(w.meaning)}</dd>`).join('')}</dl></details>`
       } else {
-        $('ln-task').innerHTML = `${feedback || ''}<p class="ln-why"><b>Challenge:</b> ${safe(level.story)}</p>
+        const unseen = !localStorage.getItem('ln-watched-' + level.world.id)
+        $('ln-task').innerHTML = `${feedback || ''}${unseen ? `<div class="ln-feedback is-info">New to these commands? <a href="/?page=git-lab&part=${level.world.id}">Watch this part's simulation first</a> (2 minutes).</div>` : ''}<p class="ln-why"><b>Challenge:</b> ${safe(level.story)}</p>
           <p class="muted ln-small">The dashed tree in the picture is the goal. Make yours look the same, in any order. Stuck? Tap 💡 Hint.</p>`
       }
     }
@@ -184,7 +188,7 @@ export async function learn({ params, show, safe, api, notify, session }) {
         <div class="ln-done-burst" aria-hidden="true">${hints ? '🎉' : '⭐'}</div><h2 id="ln-done-title">${isLesson ? 'Lesson complete!' : 'Challenge solved!'}</h2>
         ${lastExplain ? `<p>${safe(lastExplain)}</p>` : ''}<p class="ln-done-xp">${first ? `+${xpOf(level)} XP` : 'Already completed'}${hints ? '' : ' · no hints needed'}</p>
         <div>${nextLevel ? `<a class="button primary" href="/?page=git-lab&level=${nextLevel.id}">Next: ${safe(nextLevel.title.replace(/^Challenge: /, ''))} →</a>` : '<a class="button primary" href="/?page=git-lab&view=setup">Now use Git for real →</a>'}
-          <a class="button" href="/?page=git-lab">All levels</a></div></div>`
+          ${nextLevel?.type === 'challenge' ? `<a class="button" href="/?page=git-lab&part=${level.world.id}">Review this part first</a>` : ''}<a class="button" href="/?page=git-lab">All levels</a></div></div>`
       $('ln-done').querySelector('.primary').focus()
       if (first) api('git-lab/level', 'PUT', { level: level.id, commands: transcript }).catch(error => { done.delete(level.id); notify(error?.message || 'Progress could not be saved. Check your connection.') })
     }
@@ -214,6 +218,97 @@ export async function learn({ params, show, safe, api, notify, session }) {
       }
     })
     renderTask(); renderChips()
+  }
+
+  // ----- Part overview: every command in the part, then a simulation that runs them on the picture -----------------
+  function part(world) {
+    localStorage.setItem('ln-watched-' + world.id, '1')
+    const lessons = world.levels.filter(level => level.type === 'lesson'), challenges = world.levels.filter(level => level.type === 'challenge')
+    const firstOpen = world.levels.find(level => !done.has(level.id)) || world.levels[0]
+    // The simulation: each lesson from its own starting point, one command at a time, with the lesson's explanation.
+    const frames = []
+    for (const level of lessons) {
+      let state = level.start()
+      frames.push({ state: clone(state), lesson: level, caption: level.what, command: null })
+      for (const s of level.steps) {
+        const output = run(state, s.try)
+        frames.push({ state: clone(state), lesson: level, caption: s.explain, command: s.try, output: typeof output === 'string' ? output : '' })
+      }
+    }
+    const [iconName, tone] = PART_ICONS[world.id]
+    show(`<section class="ln-part">
+      <header class="ln-top"><a href="/?page=git-lab" class="ln-back" aria-label="Back to Learn Git">←</a>${icon(iconName, tone)}
+        <div><small>Part ${WORLDS.indexOf(world) + 1} · watch first</small><h1>${safe(world.title)}</h1></div></header>
+      <p class="ln-part-intro">Here is every command in this part and what it does. Then watch them run on a real (practice) repository, one step at a time. After that, the lessons and challenges will feel familiar.</p>
+      <ol class="ln-cmds">${lessons.map(level => `<li class="ln-cmd"><div class="ln-cmd-head">${icon('terminal', tone)}<div><b>${safe(level.title)}</b><code>${safe(level.command)}</code></div></div>
+        <p>${safe(level.what)}</p><p class="muted"><b>Underneath:</b> ${safe(level.under)}</p></li>`).join('')}</ol>
+      <section class="ln-sim" aria-label="Simulation">
+        <header><h2>${icon('eye', tone)} Watch it happen</h2><span id="ln-sim-count"></span></header>
+        <div class="ln-sim-grid">
+          <div class="ln-sim-text">
+            <small id="ln-sim-lesson"></small>
+            <div class="ln-sim-term"><span>$</span> <code id="ln-sim-command"></code><i class="ln-caret" aria-hidden="true"></i></div>
+            <pre id="ln-sim-output" hidden></pre>
+            <p id="ln-sim-caption" aria-live="polite"></p>
+            <div class="ln-sim-controls">
+              <button type="button" id="ln-sim-prev" aria-label="Previous step">${icon('prev')}</button>
+              <button type="button" class="primary" id="ln-sim-play" aria-label="Play">${icon('play')}<span>Play</span></button>
+              <button type="button" id="ln-sim-next" aria-label="Next step">${icon('next')}</button>
+              <button type="button" id="ln-sim-restart" aria-label="Start again">${icon('restart')}</button>
+            </div>
+            <progress id="ln-sim-progress" max="${frames.length - 1}" value="0"></progress>
+          </div>
+          <figure class="ln-view"><canvas id="ln-sim-canvas" aria-label="Picture of the repository during the simulation"></canvas></figure>
+        </div>
+      </section>
+      <div class="ln-part-next"><a class="button primary" href="/?page=git-lab&level=${firstOpen.id}">${icon('play')} Start: ${safe(firstOpen.title.replace(/^Challenge: /, ''))}</a>
+        ${challenges.length ? `<p class="muted">Then the challenge${challenges.length > 1 ? 's' : ''}: ${challenges.map(c => safe(c.title.replace(/^Challenge: /, ''))).join(' · ')}</p>` : ''}</div>
+    </section>`)
+    const canvas = $('ln-sim-canvas'), gitView = createGitView(canvas, { header: false })
+    let index = 0, playing = false, timer = null, typing = null
+    const sizeCanvas = () => {
+      const width = canvas.parentElement.clientWidth, tall = width < 640, units = tall ? [900, 900] : [1680, 860]
+      gitView.resize(...units)
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      canvas.width = Math.round(width * dpr); canvas.height = Math.round(width * units[1] / units[0] * dpr)
+      canvas.style.height = Math.round(width * units[1] / units[0]) + 'px'
+      showFrame(index, false)
+    }
+    function showFrame(i, animate = true) {
+      index = Math.max(0, Math.min(frames.length - 1, i))
+      const frame = frames[index], prev = frames[index - 1]
+      const fresh = frame.command && prev && Object.keys(frame.state.commits).length > Object.keys(prev.state.commits).length
+      gitView.show({ state: frame.state, goal: null, title: frame.lesson.title, areas: areasOf(frame.state, Git), matches: false }, fresh ? 'New commit saved' : null)
+      $('ln-sim-lesson').textContent = frame.lesson.title
+      $('ln-sim-count').textContent = `Step ${index + 1} of ${frames.length}`
+      $('ln-sim-progress').value = index
+      $('ln-sim-caption').textContent = frame.caption
+      const out = $('ln-sim-output')
+      out.hidden = !frame.output; out.innerHTML = frame.output ? colour(frame.output) : ''
+      clearInterval(typing)
+      const text = frame.command || '(starting point)', code = $('ln-sim-command')
+      if (!animate || !frame.command) { code.textContent = text; return }
+      let n = 0
+      code.textContent = ''
+      typing = setInterval(() => { code.textContent = text.slice(0, ++n); if (n >= text.length) clearInterval(typing) }, 28)
+    }
+    const setPlaying = on => {
+      playing = on
+      $('ln-sim-play').innerHTML = `${icon(on ? 'pause' : 'play')}<span>${on ? 'Pause' : 'Play'}</span>`
+      $('ln-sim-play').setAttribute('aria-label', on ? 'Pause' : 'Play')
+      clearInterval(timer)
+      if (on) timer = setInterval(() => { if (index >= frames.length - 1) return setPlaying(false); showFrame(index + 1) }, 3600)
+    }
+    $('ln-sim-play').addEventListener('click', () => { if (!playing && index >= frames.length - 1) showFrame(0); setPlaying(!playing); if (playing) showFrame(index + 1) })
+    $('ln-sim-next').addEventListener('click', () => { setPlaying(false); showFrame(index + 1) })
+    $('ln-sim-prev').addEventListener('click', () => { setPlaying(false); showFrame(index - 1) })
+    $('ln-sim-restart').addEventListener('click', () => { setPlaying(false); showFrame(0) })
+    let last = performance.now(), alive = true
+    const loop = now => { if (!alive) return; gitView.update((now - last) / 1000); last = now; requestAnimationFrame(loop) }
+    requestAnimationFrame(loop)
+    addEventListener('resize', sizeCanvas)
+    addEventListener('pagehide', () => { alive = false; clearInterval(timer); clearInterval(typing) }, { once: true })
+    sizeCanvas()
   }
 
   // ----- Setup on your own computer -------------------------------------------------------------------------------

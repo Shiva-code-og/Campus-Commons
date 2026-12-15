@@ -46,7 +46,7 @@ const names = state => Object.fromEntries(Object.keys(state.commits).map((id, i)
 
 // canvas: the element to draw on. width/height: layout units (the drawing scales to the canvas pixels).
 // Tall layouts (height > width * .8) stack the goal under your tree and the three areas as rows.
-export function createGitView(canvas, { width = 1680, height = 700, header = true } = {}) {
+export function createGitView(canvas, { width = 1680, height = 700, header = true, emptyText = 'No repository yet: run git init' } = {}) {
   const ctx = canvas.getContext('2d')
   let W = width, H = height
   const shown = new Map()
@@ -93,7 +93,7 @@ export function createGitView(canvas, { width = 1680, height = 700, header = tru
     ctx.beginPath(); ctx.roundRect(box.x, box.y, box.w, box.h, 18); ctx.fill()
     ctx.fillStyle = ghost ? C.cyan : C.dim; ctx.font = '700 20px Inter, system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
     ctx.fillText(title, box.x + 16, box.y + 12)
-    if (!state.initialized) return centered('No repository yet: run git init', box, 30)
+    if (!state.initialized) return centered(emptyText, box, 30)
     const { nodes, tags, at } = graphTargets(state, box, prefix)
     if (!nodes.length) centered(`Empty repository on ${state.head}: no commits yet`, box)
     const pos = new Map()

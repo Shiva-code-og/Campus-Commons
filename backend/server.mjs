@@ -88,9 +88,7 @@ const contentTypes = new Map([
   ...['icon-192.png', 'icon-512.png', 'maskable-512.png', 'apple-touch-icon.png'].map(icon => ['/icons/' + icon, 'image/png']),
   ['/vendor/inter-latin.woff2', 'font/woff2'],
   ['/vendor/manrope-latin.woff2', 'font/woff2'],
-  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'git-lab-client.js', 'learn-client.js', 'git-view.js', 'git-words.js', 'gitcraft-client.js', 'gitcraft/gitcraft.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js'].map(file => ['/' + file, 'text/javascript']),
-  ...['identity_station', 'hanging_lamp', 'chest', 'core_pedestal', 'desk_set', 'bookshelf', 'player', 'gitto'].map(name => ['/gitcraft/assets/' + name + '.glb', 'model/gltf-binary']),
-  ['/gitcraft/assets/textures/atlas.png', 'image/png'], ['/gitcraft/assets/textures/atlas-height.png', 'image/png'], ['/gitcraft/assets/textures/atlas.json', 'application/json'],
+  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'git-lab-client.js', 'learn-client.js', 'git-view.js', 'git-words.js', 'icons.js', 'rush-client.js', 'rush/rush.js', 'rush/levels.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js'].map(file => ['/' + file, 'text/javascript']),
 ])
 const staticAssets = new Map()
 for (const [path, type] of serveFrontend ? contentTypes : []) {

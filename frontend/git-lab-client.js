@@ -1,5 +1,5 @@
 // Git Lab engine: a safe, simulated Git (nothing touches the student's computer), the levels, and checks.
-// The pages live in learn-client.js (Learn Git) and gitcraft/ (GitCraft 3D).
+// The pages live in learn-client.js (Learn Git) and rush/ (Git Rush 3D).
 
 // ---------------------------------------------------------------------------------------------------------------
 // Simulated Git. Everything lives in memory; nothing touches the student's computer.
@@ -121,7 +121,19 @@ function run(state, line) {
     if (fresh) { state.branches = { main: null }; state.head = 'main' }
     return `${fresh ? 'Initialized empty' : 'Reinitialized existing'} Git repository in /home/student/project/.git/`
   }
-  if (sub === 'clone') return 'In Git Quest your project is already here. In real life, git clone copies a repository from GitHub to your computer.'
+  if (sub === 'clone') {
+    // Practice repositories that offer a project to clone carry it in state.upstream: { url, tree, message }.
+    const url = rest.find(token => !token.startsWith('-'))
+    if (!state.upstream) return 'In Git Quest your project is already here. In real life, git clone copies a repository from GitHub to your computer.'
+    if (!url) return 'fatal: You must specify a repository to clone.'
+    if (state.initialized) return "fatal: destination path 'project' already exists and is not an empty directory."
+    if (url !== state.upstream.url) return `fatal: repository '${url}' not found`
+    const id = git.commit(state.upstream.message || 'Initial commit', [], state.upstream.tree, state.upstream.author || 'Team')
+    Object.assign(state, { initialized: true, branches: { main: id }, head: 'main', remotes: { origin: url } })
+    state.remote.branches.main = id
+    git.checkoutTree(state.upstream.tree)
+    return `Cloning into 'project'...\nReceiving objects: 100%, done.`
+  }
   if (!state.initialized) return notRepo
 
   if (sub === 'status') {
@@ -180,7 +192,8 @@ function run(state, line) {
     const flag = rest.findIndex(token => token === '-m' || token === '-am')
     const message = flag >= 0 ? rest[flag + 1] : ''
     if (!message) return 'Aborting commit due to empty commit message. Use: git commit -m "describe your change"'
-    if (Object.values(state.index).some(text => text.includes('<<<<<<<'))) return 'error: Committing is not possible because you have unmerged files.\nhint: Fix the conflict markers in the file, then "git add" it.'
+    if (Object.values(state.index).some(text => text.includes('<<<<<<<'))
+      || state.merging?.conflicts?.some(name => state.index[name] !== state.files[name] || state.files[name]?.includes('<<<<<<<'))) return 'error: Committing is not possible because you have unmerged files.\nhint: Fix the conflict markers in the file, then "git add" it.'
     const { staged } = git.status()
     if (!staged.length && !state.merging) return `On branch ${state.head}\nnothing to commit, working tree clean`
     const parents = [git.headId(), ...(state.merging ? [state.merging.theirs] : [])].filter(Boolean)
@@ -248,7 +261,7 @@ function run(state, line) {
       state.files = clone(result)
       state.index = clone(git.headTree())
       for (const [name, text] of Object.entries(result)) if (!conflicts.includes(name)) state.index[name] = text
-      state.merging = { theirs }
+      state.merging = { theirs, conflicts }
       return conflicts.map(name => `<r>CONFLICT (content): Merge conflict in ${name}</r>`).join('\n') + '\nAutomatic merge failed; fix conflicts and then commit the result.'
     }
     const id = git.commit(`Merge ${label}`, [ours, theirs], result)
@@ -291,6 +304,53 @@ function run(state, line) {
     if (staged.length || unstaged.length) return 'error: Your local changes would be overwritten by merge. Commit them first.'
     return `From ${state.remotes.origin}\n` + integrate(state.remote.branches[state.head], `branch '${state.head}' of origin`)
   }
+  // HEAD, HEAD~2, HEAD^, a branch, origin/main or a commit id (at least 4 characters).
+  const resolve = ref => {
+    const match = /^([^~^]+)((?:~\d*|\^)*)$/.exec(ref || 'HEAD')
+    if (!match) return undefined
+    const [, name, moves] = match
+    let id = name === 'HEAD' ? git.headId() : name in state.branches ? state.branches[name] : name === 'origin/main' ? state.remote.branches.main
+      : state.commits[name] ? name : name.length >= 4 ? Object.keys(state.commits).find(c => c.startsWith(name)) : undefined
+    for (const part of moves.match(/~\d*|\^/g) || []) {
+      const count = part === '^' ? 1 : Number(part.slice(1) || 1)
+      for (let i = 0; i < count; i++) { if (!id) return undefined; id = state.commits[id].parents[0] }
+    }
+    return id || undefined
+  }
+  if (sub === 'reset') {
+    const mode = rest.includes('--hard') ? 'hard' : rest.includes('--soft') ? 'soft' : 'mixed'
+    const targets = rest.filter(token => !token.startsWith('--'))
+    // "git reset <file>" unstages a file (the opposite of git add).
+    if (targets[0] && resolve(targets[0]) === undefined && (targets[0] in state.files || targets[0] in state.index)) {
+      const head = git.headTree()
+      for (const name of targets) { if (name in head) state.index[name] = head[name]; else delete state.index[name] }
+      return `Unstaged changes after reset:\nM\t${targets.join('\nM\t')}`
+    }
+    const id = resolve(targets[0])
+    if (!id) return `fatal: ambiguous argument '${targets[0] || 'HEAD'}': unknown revision or path not in the working tree.`
+    state.branches[state.head] = id
+    if (mode !== 'soft') { state.index = clone(git.tree(id)); state.merging = null }
+    if (mode === 'hard') { state.files = clone(git.tree(id)); return `HEAD is now at ${id} ${state.commits[id].message}` }
+    return ''
+  }
+  if (sub === 'revert') {
+    const ref = rest.find(token => !token.startsWith('-'))
+    if (!ref) return 'usage: git revert <commit>   (for example: git revert HEAD)'
+    const id = resolve(ref)
+    if (!id) return `fatal: bad revision '${ref}'`
+    if (!state.config.name) return 'Author identity unknown. Set it with git config --global user.name "Your Name"'
+    const { staged, unstaged } = git.status()
+    if (staged.length || unstaged.length) return 'error: your local changes would be overwritten by revert.\nhint: commit your changes or restore them first.'
+    const target = state.commits[id]
+    if (target.parents.length > 1) return `error: commit ${id} is a merge but no -m option was given.`
+    const { result, conflicts } = git.mergeTrees(target.tree, git.headTree(), git.tree(target.parents[0] ?? null))
+    if (conflicts.length) return `error: could not revert ${id}... ${target.message}\nhint: a later commit changed the same lines.`
+    const message = `Revert "${target.message}"`
+    const newId = git.commit(message, [git.headId()], result)
+    state.branches[state.head] = newId
+    git.checkoutTree(result)
+    return `[${state.head} ${newId}] ${message}`
+  }
   if (sub === 'stash') return 'git stash saves unfinished work for later. It is not needed in Git Quest; commit instead.'
   return `git: '${sub}' is not a git command in Git Quest. Type "help" for the list.`
 }
@@ -308,6 +368,7 @@ const HELP = `Commands you can use:
   git remote add origin <url>            connect to GitHub
   git push -u origin main | git pull     share and receive work
   git diff | git restore <file>          see / undo changes
+  git revert HEAD | git reset HEAD~1     undo a commit (keep history / move back)
 Shell: ls, cat <file>, touch <file>, echo "text" > <file>, echo "more" >> <file>, rm <file>, clear`
 
 // ---------------------------------------------------------------------------------------------------------------

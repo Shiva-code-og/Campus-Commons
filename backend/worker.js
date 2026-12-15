@@ -6,6 +6,7 @@ import { campusApi } from './campuses.js'
 import { workspaceFiles } from './workspace-files.mjs'
 import { exportAccount, deleteAccount } from './account-lifecycle.mjs'
 import { gitLabApi } from './git-lab.mjs'
+import { gitRushApi } from './git-rush.mjs'
 
 export const categories = ['General', 'Casual', 'Achievements', 'Projects', 'Ideas', 'Looking for team', 'Resources', 'Opportunities']
 const fields = {
@@ -257,6 +258,7 @@ export async function api(request, db, env = {}, context) {
     if (resource === 'pilot') return await pilotApi({db,request,path,user,json,value,body,link,RequestError,env})
     if (resource === 'growth') return await growthApi({db,request,path,user,json,value,body,link,RequestError,env})
     if (resource === 'git-lab') return await gitLabApi({ db, request, path, user, json, body, RequestError, env })
+    if (resource === 'git-rush') return await gitRushApi({ db, request, path, user, json, body, RequestError })
     if (resource === 'campuses') return await campusApi({db,request,path,user,json,value,body,RequestError,env})
     if (['hackathons', 'teams', 'invitations', 'messages', 'matching', 'notifications'].includes(resource)) {
       return await collaborationApi({ request, path, user, query, rows, json, value, link, body, RequestError, env })

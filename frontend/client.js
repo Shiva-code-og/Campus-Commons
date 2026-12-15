@@ -51,11 +51,11 @@ function workspaceNavigation() {
     ['People', [['people', 'Discover'], ['network', 'Network'], ['campuses', 'Campuses']]],
     ['Build', [['projects', 'Projects'], ['workspaces', 'Workspaces'], ['hackathons', 'Hackathons'], ['matching', 'Matching']]],
     ['Opportunities', [['opportunities', 'Opportunities'], ['growth', 'Growth']]],
-    ['Learn', [['git-lab', 'Learn Git'], ['gitcraft', 'GitCraft 3D']]],
+    ['Learn', [['git-lab', 'Learn Git'], ['git-rush', 'Git Rush']]],
   ]
   const you = [['messages', 'Messages'], ['notifications', 'Updates'], ['profile', 'Profile']]
   const more = [['pilot', 'Campus pilot'], ...(session.moderator ? [['moderation', 'Moderation']] : [])]
-  const active = { edit: 'profile', team: 'projects', 'git-quest': 'git-lab' }[page] || page
+  const active = { edit: 'profile', team: 'projects', 'git-quest': 'git-lab', gitcraft: 'git-rush' }[page] || page
   const section = sections.find(([, links]) => links.some(([key]) => key === active))
   const label = [...sections.flatMap(([, links]) => links), ...you, ...more].find(([key]) => key === active)?.[1] || 'AI settings'
   const href = key => key === 'feed' ? '/' : '/?page=' + key
@@ -87,7 +87,7 @@ function workspaceNavigation() {
     <button type="button" class="workspace-menu" aria-controls="workspace-sidebar" aria-expanded="false" aria-label="Open menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <span class="workspace-section">${section?.[0] || 'You'}</span><span class="workspace-divider" aria-hidden="true">/</span><strong>${label}</strong>
   </div>`)
-  if (section && section[1].length > 1 && !['gitcraft', 'git-quest'].includes(page)) document.querySelector('.workspace-location').insertAdjacentHTML('beforeend', `<nav class="section-tabs" aria-label="${section[0]}">${section[1].map(([key, name]) =>
+  if (section && section[1].length > 1 && !['git-rush', 'git-quest'].includes(page)) document.querySelector('.workspace-location').insertAdjacentHTML('beforeend', `<nav class="section-tabs" aria-label="${section[0]}">${section[1].map(([key, name]) =>
     `<a href="${href(key)}" ${active === key ? 'aria-current="page"' : ''}>${name}</a>`).join('')}</nav>`)
   const sidebar = document.querySelector('.workspace-sidebar')
   sidebar.id = 'workspace-sidebar'
@@ -1040,9 +1040,9 @@ try {
       const { campuses } = await import('/campuses-client.js')
       await campuses({app,params,show,api,safe,part,submit,openDialog,modal,notify})
     }
-    else if (page === 'gitcraft') {
-      const { gitcraft } = await import('/gitcraft-client.js')
-      await gitcraft({params,show,safe,api,notify})
+    else if (page === 'git-rush' || page === 'gitcraft') {
+      const { gitRush } = await import('/rush-client.js')
+      await gitRush({show,safe,api,notify})
     }
     else if (page === 'git-lab' || page === 'git-quest') {
       const { learn } = await import('/learn-client.js')

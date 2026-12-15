@@ -1,3 +1,4 @@
+import { icon as uiIcon } from '/icons.js'
 export async function pilot({ app, params, show, api, safe, part, submit, notify, operator }) {
   const root = '/?page=pilot'
   const analytics = params.get('view') === 'analytics'
@@ -59,8 +60,8 @@ export async function pilot({ app, params, show, api, safe, part, submit, notify
     return
   }
   const { goals, preferences, challenges, recognition, application, categories, roles } = await api('pilot')
-  const icon = label => [[/hackathon/i,'🏆'],[/intern/i,'💼'],[/project/i,'🛠️'],[/mentor/i,'🧭'],[/technolog/i,'🧪'],[/achieve/i,'🎉'],[/connect/i,'🤝'],[/communit|campus/i,'🎓']]
-    .find(([pattern]) => pattern.test(label))?.[1] || '✨'
+  const icon = label => { const [, name, tone] = [[/hackathon/i,'trophy','amber'],[/intern/i,'briefcase','blue'],[/project/i,'tools','violet'],[/mentor/i,'compass','green'],[/technolog/i,'flask','blue'],[/achieve/i,'star','amber'],[/connect/i,'people','violet'],[/communit|campus/i,'campus','green']]
+    .find(([pattern]) => pattern.test(label)) || [, 'sparkle', 'violet']; return uiIcon(name, tone) }
   const date = value => new Date(String(value).slice(0, 10) + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
   const emptyNote = (title, text) => `<div class="pilot-empty"><strong>${title}</strong><span class="muted">${text}</span></div>`
   show(`<section class="hero"><div class="heading"><div><h1>Campus pilot</h1><p>Shape Campus Commons with us: set your goals, join challenges and tell us what to build next.</p></div>
