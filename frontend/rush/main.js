@@ -12,7 +12,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { gitQuest } from '../git-lab-client.js'
 import { createGitView, areasOf } from '../git-view.js'
-import { LEVELS, MODES, ENVS, DOES, createRun, judge, optionsFor, iconOf, subOf, starsFor, piecesOf, pieceOptions, scorePieces } from './levels.js'
+import { LEVELS, MODES, ENVS, DOES, createRun, judge, optionsFor, iconOf, subOf, starsFor, piecesOf, pieceOptions, scorePieces, DAILY, hashText } from './levels.js'
 import { createPieceRow } from './pieces.js'
 import { createRace, seededRandom } from './race.js'
 import { createArena, LANE } from './arena.js'
@@ -218,7 +218,7 @@ export async function startRush({ root, api, notify, session }) {
   }
   function renderMission() {
     const { run } = game, level = run.level, c = MODES[game.runMode]
-    $('gr-level').textContent = `${game.runMode === 'endless' ? 'Endless · ' : ''}Level ${level.n} · ${level.title} · ${ENVS[level.env].name}`
+    $('gr-level').textContent = `${game.runMode === 'endless' ? 'Endless · ' : game.daily ? 'Daily · ' : ''}Level ${level.n} · ${level.title} · ${ENVS[level.env].name}`
     if (game.phase === 'build') {
       $('gr-task').textContent = 'Warm-up: run through the pieces of each command, in order. Fast!'
       $('gr-story').hidden = true
@@ -256,9 +256,10 @@ export async function startRush({ root, api, notify, session }) {
   const buzz = ms => { if (touch) navigator.vibrate?.(ms) }
   // In a race both players get the same passages: the shuffle comes from the race seed, the step and the try.
   const randomFor = (...keys) => {
-    if (!game.race) return Math.random
+    const seed = game.race ? game.race.seed : game.seed
+    if (seed == null) return Math.random
     const key = keys.join(':'); game.attempts[key] = (game.attempts[key] || 0) + 1
-    return seededRandom(game.race.seed, key, game.attempts[key])
+    return seededRandom(seed, key, game.attempts[key])
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -289,6 +290,7 @@ export async function startRush({ root, api, notify, session }) {
             <span class="gr-level-meta">${mine ? `<span class="gr-stars">${[1, 2, 3].map(s => `<i class="${s <= mine.stars ? 'on' : ''}">${STAR}</i>`).join('')}</span><small>Best ${mine.best}</small>` : open ? '<small>Play ▶</small>' : '<small>🔒</small>'}</span></button>`
         }).join('')}</section>`).join('')}</div>
       <div class="gr-home-side">
+        <div id="gr-daily-slot"></div>
         <button type="button" class="gr-endless" data-endless><b>∞ Endless</b><small>Every level back to back, faster and faster. Best: ${progress.endless || 0}</small></button>
         <button type="button" class="gr-endless gr-race-btn" data-race><b>⚔️ Race a friend</b><small>Online: the same level and the same walls, at the same moment.</small></button>
         <button type="button" class="gr-link" data-board>🏆 Leaderboard</button>
@@ -300,6 +302,7 @@ export async function startRush({ root, api, notify, session }) {
     screen.querySelector('[data-endless]').onclick = () => learnEndless()
     screen.querySelector('[data-board]').onclick = board
     screen.querySelector('[data-race]').onclick = raceMenu
+    renderDailyCard()
     screen.querySelector('[data-settings]').onclick = settings
   }
 
@@ -407,12 +410,15 @@ export async function startRush({ root, api, notify, session }) {
     game.runMode = mode
     game.levelId = levelId
     game.run = createRun(levelId, mode)
-    game.level = levelId === 'endless' ? null : game.run.level
+    game.daily = DAILY.test(levelId)
+    game.seed = game.daily ? hashText(levelId) : null  // the daily challenge has the same walls for everyone
+    game.level = levelId === 'endless' || game.daily ? null : game.run.level
     game.picks = []; game.wallsCleared = 0; game.saved = null
-    clearRows(); game.build = null; game.phase = levelId === 'endless' ? 'walls' : 'build'
+    clearRows(); game.build = null; game.phase = levelId === 'endless' || game.daily ? 'walls' : 'build'
     game.attempts = {}; game.slow = 0; game.fireworks = 0; game.intro = 0
     const title = $('gr-title'), lvl = game.run.level
-    title.innerHTML = `<small>${levelId === 'endless' ? 'Endless' : `Level ${lvl.n} · ${esc(ENVS[lvl.env].name)}`}${game.race ? ' · Race' : ''}</small><b>${levelId === 'endless' ? 'How far can you go?' : esc(lvl.title)}</b><span>${MODES[mode].label}</span>`
+    title.innerHTML = game.daily ? `<small>Daily challenge · ${esc(levelId.slice(6))}</small><b>Three levels, one run</b><span>Same walls for everyone today</span>`
+      : `<small>${levelId === 'endless' ? 'Endless' : `Level ${lvl.n} · ${esc(ENVS[lvl.env].name)}`}${game.race ? ' · Race' : ''}</small><b>${levelId === 'endless' ? 'How far can you go?' : esc(lvl.title)}</b><span>${MODES[mode].label}</span>`
     title.hidden = false; title.className = 'gr-title show'
     shell.classList.add('is-cine')
     $('gr-build').hidden = true; $('gr-repo').hidden = false; $('gr-walls').hidden = false; hud.classList.remove('is-build')
@@ -608,7 +614,7 @@ export async function startRush({ root, api, notify, session }) {
     clearWall()
     const { run } = game
     if (run.stats.done) return finish(true)
-    if (game.runMode === 'endless' && run.stepIndex === 0) pop(`Level ${run.level.n}: ${esc(run.level.title)}`, 'level')
+    if ((game.runMode === 'endless' || game.daily) && run.stepIndex === 0) pop(`Level ${run.level.n}: ${esc(run.level.title)}`, 'level')
     arena.setEnv(run.level.env)
     game.gap = .7
   }
@@ -677,28 +683,29 @@ export async function startRush({ root, api, notify, session }) {
     players.forEach(p => p.human.set(won ? 'celebrate' : 'defeat'))
     if (won) game.fireworks = 3.2
     $('gr-hint').hidden = true
-    const { run } = game, { stats } = run, endless = game.runMode === 'endless'
-    const scored = game.runMode !== 'training' && (endless || won)
+    const { run } = game, { stats } = run, endless = game.runMode === 'endless', daily = game.daily
+    const scored = game.runMode !== 'training' && (endless || daily || won)
     const stars = won && !endless ? starsFor(stats.mistakes) : 0
-    const level = endless ? null : run.level
+    const level = endless || daily ? null : run.level
     const next = level && LEVELS[LEVELS.indexOf(level) + 1]
     const misses = stats.history.filter(item => !item.ok)
     const build = game.build?.done ? game.build : null
     showScreen(`<div class="gr-card gr-results">
-      <small class="gr-kicker">${endless ? 'Endless' : `Level ${level.n} · ${esc(level.title)} · ${MODES[game.runMode].label}`}</small>
-      <h2>${endless ? `${stats.walls} walls survived` : won ? 'Level complete!' : 'Out of lives'}</h2>
+      <small class="gr-kicker">${endless ? 'Endless' : daily ? `Daily challenge · ${esc(game.levelId.slice(6))}` : `Level ${level.n} · ${esc(level.title)} · ${MODES[game.runMode].label}`}</small>
+      <h2>${endless ? `${stats.walls} walls survived` : daily ? (won ? 'Daily challenge complete!' : `Out of lives · ${stats.walls} walls`) : won ? 'Level complete!' : 'Out of lives'}</h2>
+      ${daily ? '<p class="gr-daily-result" id="gr-daily-result">Saving…</p>' : ''}
       ${won && !endless ? `<div class="gr-stars big">${[1, 2, 3].map(s => `<i class="${s <= stars ? 'on' : ''}">${STAR}</i>`).join('')}</div>` : ''}
       <div class="gr-numbers"><span><b>${stats.score + (build?.bonus || 0)}</b><small>score</small></span><span><b>${stats.bestCombo}</b><small>best combo</small></span><span><b>${stats.mistakes}</b><small>mistakes</small></span></div>
       ${game.race ? '<div class="gr-race-result" id="gr-race-result"></div>' : ''}
       ${build ? `<p class="gr-note">Build run: ${build.words.length} pieces, ${build.misses ? `${build.misses} missed` : 'no misses'}${build.bonus ? `, +${build.bonus} bonus` : ''}.</p>` : ''}
       <p class="gr-save" id="gr-save">${scored ? 'Saving…' : game.runMode === 'training' ? 'Training runs are not scored. Try Easy next!' : 'Finish the level to save a score.'}</p>
-      ${endless ? '' : `<h3>The workflow</h3><ol class="gr-review">${level.steps.map((step, i) => {
+      ${endless || daily ? '' : `<h3>The workflow</h3><ol class="gr-review">${level.steps.map((step, i) => {
         const wrong = misses.filter(item => item.level === level.id && item.step === i)
         return `<li class="${i < run.stepIndex || won ? 'done' : ''}"><span aria-hidden="true">${iconOf(step.cmd)}</span><div><code>${esc(step.cmd)}</code><small>${esc(step.explain)}</small>
           ${wrong.map(item => `<small class="gr-miss">You tried <code>${esc(item.line)}</code>: ${esc(DOES[subOf(item.line)] || 'not a Git command.')}</small>`).join('')}</div></li>`
       }).join('')}</ol>`}
-      ${endless && misses.length ? `<h3>Practise these</h3><ul class="gr-review">${misses.slice(-5).map(item => `<li><span aria-hidden="true">${iconOf(item.line)}</span><div><code>${esc(item.line)}</code><small>${esc(DOES[subOf(item.line)] || 'Not a Git command.')}</small></div></li>`).join('')}</ul>` : ''}
-      <div class="gr-actions"><button type="button" class="gr-ghost" id="gr-levels">All levels</button>
+      ${(endless || daily) && misses.length ? `<h3>Practise these</h3><ul class="gr-review">${misses.slice(-5).map(item => `<li><span aria-hidden="true">${iconOf(item.line)}</span><div><code>${esc(item.line)}</code><small>${esc(DOES[subOf(item.line)] || 'Not a Git command.')}</small></div></li>`).join('')}</ul>` : ''}
+      <div class="gr-actions">${scored ? '<button type="button" class="gr-ghost" id="gr-share">Share ↗</button>' : ''}<button type="button" class="gr-ghost" id="gr-levels">All levels</button>
         ${level ? '<button type="button" class="gr-ghost" id="gr-relearn">Review lesson</button>' : ''}
         <button type="button" class="${won && next ? 'gr-ghost' : 'gr-primary'}" id="gr-retry">Play again <small>R</small></button>
         ${won && next ? `<button type="button" class="gr-primary" id="gr-next-level">Next: ${esc(next.title)} ▶</button>` : ''}</div></div>`, 'gr-screen-modal')
@@ -709,19 +716,58 @@ export async function startRush({ root, api, notify, session }) {
       $('gr-retry').hidden = true; if ($('gr-next-level')) $('gr-next-level').hidden = true
     }
     $('gr-levels').onclick = home
+    if ($('gr-share')) $('gr-share').onclick = () => {
+      const total = stats.score + (build?.bonus || 0)
+      const text = daily ? `I scored ${total} on today's Git Rush daily challenge${dailyInfo?.streak ? ` 🔥 ${dailyInfo.streak}-day streak` : ''}. Can you beat me?`
+        : endless ? `I survived ${stats.walls} walls in Git Rush Endless (${total} points). Learn Git by playing:`
+        : `I cleared Level ${run.level.n} · ${run.level.title} in Git Rush${stars ? ` with ${'★'.repeat(stars)}` : ''} (${total} points). Learn Git by playing:`
+      shareText(text)
+    }
     $('gr-retry').onclick = () => begin(game.levelId, game.runMode)
     if (level) $('gr-relearn').onclick = () => { hud.hidden = true; learn(level) }
     if (won && next) $('gr-next-level').onclick = () => { hud.hidden = true; learn(next) }
     if (!scored) return
     try {
       const saved = await api('git-rush/run', 'PUT', { level: game.levelId, mode: game.runMode, picks: game.picks, ...(build ? { pieces: build.picks } : {}) })
-      progress = saved.progress
+      if (saved.progress) progress = saved.progress
+      if (saved.daily) {
+        dailyInfo = saved.daily
+        const rank = saved.daily.top.find(row => row.you)?.rank
+        const box = $('gr-daily-result')
+        if (box) box.innerHTML = `🔥 <b>${saved.daily.streak}-day streak</b>${rank ? ` · #${rank} at your college today` : ''}`
+      }
       const el = $('gr-save')
-      if (el) el.innerHTML = saved.best ? '🎉 <b>New personal best!</b> Saved to your profile.' : `Saved. Your best here: <b>${endless ? progress.endless : progress.levels[game.levelId].best}</b>`
+      if (el) el.innerHTML = saved.best ? (daily ? '🎉 <b>Your best today!</b> Saved.' : '🎉 <b>New personal best!</b> Saved to your profile.')
+        : `Saved. Your best ${daily ? 'today' : 'here'}: <b>${daily ? saved.daily.best : endless ? progress.endless : progress.levels[game.levelId].best}</b>`
     } catch (error) {
       const el = $('gr-save')
       if (el) el.textContent = 'Could not save this run: ' + (error.message || 'try again later.')
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Daily challenge card and sharing.
+  // ---------------------------------------------------------------------------------------------------------
+  let dailyInfo = null
+  async function renderDailyCard() {
+    const slot = $('gr-daily-slot')
+    if (!slot) return
+    try { dailyInfo = await api('git-rush/daily') } catch { slot.innerHTML = ''; return }
+    if (!$('gr-daily-slot')) return
+    const d = dailyInfo
+    slot.innerHTML = `<button type="button" class="gr-daily" id="gr-daily-go">
+      <span class="gr-daily-top"><b>📅 Daily challenge</b>${d.streak ? `<em>🔥 ${d.streak}</em>` : ''}</span>
+      <small>${d.levels.map(l => esc(l.title)).join(' · ')}</small>
+      <span class="gr-daily-meta">${d.played ? `Your best today: <b>${d.best}</b> · play again to beat it` : 'Same walls for everyone today. Keep your streak!'}</span>
+      ${d.top.length ? `<ol class="gr-daily-top3">${d.top.slice(0, 3).map(row => `<li class="${row.you ? 'you' : ''}"><i>${row.rank}</i>${esc(row.name)}<em>${row.score}</em></li>`).join('')}</ol>` : ''}
+    </button>`
+    $('gr-daily-go').onclick = () => begin('daily:' + d.day, 'medium')
+  }
+  async function shareText(text) {
+    const url = location.origin + '/?page=git-rush'
+    if (navigator.share) { try { await navigator.share({ title: 'Git Rush', text, url }); return } catch (error) { if (error?.name === 'AbortError') return } }
+    try { await navigator.clipboard.writeText(`${text} ${url}`); pop('Copied! Paste it anywhere to share', 'good') }
+    catch { pop('Could not copy. Take a screenshot instead!', 'warn') }
   }
 
   // ---------------------------------------------------------------------------------------------------------

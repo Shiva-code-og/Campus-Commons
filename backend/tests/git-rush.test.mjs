@@ -140,3 +140,52 @@ test('command pieces: words in order with a role, decoys never include the answe
   assert.equal(withBuild.score, without.score + clean.bonus)
   assert.equal(replayRun(first.id, 'easy', perfect(first), ['git']), null, 'a half build is refused')
 })
+
+test('daily challenge: same three levels for everyone, verified scores, best per day, streaks and a daily board', async () => {
+  const { dailyLevels, todayIST, DAILY } = await import('../../frontend/rush/levels.js')
+  const day = todayIST(), levels = dailyLevels(day)
+  assert.equal(levels.length, 3)
+  assert.deepEqual(dailyLevels(day).map(l => l.id), levels.map(l => l.id), 'deterministic')
+  assert.ok(levels.every((l, i) => i === 0 || l.n > levels[i - 1].n), 'in learning order')
+  assert.ok(DAILY.test('daily:' + day))
+  const all = levels.flatMap(perfect)
+  const run = replayRun('daily:' + day, 'medium', all)
+  assert.ok(run && run.done && run.walls === all.length)
+  assert.equal(replayRun('daily:' + day, 'easy', all), null, 'daily is always Medium')
+  const lives = levels[0].steps[0].wrong
+  const short = replayRun('daily:' + day, 'medium', [lives[0], lives[1], lives[2]])
+  assert.ok(short && !short.done && short.score === 0, 'running out of lives still counts as a played day')
+
+  const { api } = await import('../worker.js')
+  const { testDatabase } = await import('./database.mjs')
+  const DB = await testDatabase()
+  const origin = 'https://campus.example'
+  const call = async (user, path, method = 'GET', body, expected = 200) => {
+    const response = await api(new Request(origin + '/api/' + path, { method, headers: { origin, 'x-campus-account-id': user }, body: body && JSON.stringify(body) }), DB, {})
+    const result = await response.json()
+    assert.equal(response.status, expected, `${user} ${path} ${JSON.stringify(result)}`)
+    return result
+  }
+  try {
+    for (const [user, name] of [['a', 'Asha'], ['b', 'Ravi']]) await call(user, 'profile', 'PUT', { name, college: 'VIT', branch: 'CSE', year: '2nd year' })
+    const empty = await call('a', 'git-rush/daily')
+    assert.equal(empty.day, day); assert.equal(empty.streak, 0); assert.equal(empty.levels.length, 3); assert.equal(empty.played, false)
+    await call('a', 'git-rush/run', 'PUT', { level: 'daily:2020-01-01', mode: 'medium', picks: all }, 400)
+    await call('a', 'git-rush/run', 'PUT', { level: 'daily:' + day, mode: 'medium', picks: ['git init'] }, 422)
+    const first = await call('a', 'git-rush/run', 'PUT', { level: 'daily:' + day, mode: 'medium', picks: [lives[0], lives[1], lives[2]] })
+    assert.equal(first.daily.streak, 1)
+    const better = await call('a', 'git-rush/run', 'PUT', { level: 'daily:' + day, mode: 'medium', picks: all })
+    assert.ok(better.best && better.daily.best === run.score)
+    const worse = await call('a', 'git-rush/run', 'PUT', { level: 'daily:' + day, mode: 'medium', picks: [lives[0], lives[1], lives[2]] })
+    assert.equal(worse.best, false); assert.equal(worse.daily.best, run.score, 'the best score of the day is kept')
+    // A streak counts consecutive days.
+    const yesterday = todayIST(Date.now() - 864e5), before = todayIST(Date.now() - 2 * 864e5)
+    for (const d of [yesterday, before]) await DB.prepare('INSERT INTO git_rush_daily(student, day, score) VALUES (?, ?, 10)').bind('a', d).run()
+    assert.equal((await call('a', 'git-rush/daily')).streak, 3)
+    await call('b', 'git-rush/run', 'PUT', { level: 'daily:' + day, mode: 'medium', picks: [...levels[0].steps.map(s => s.cmd), ...levels[1].steps[0].wrong.slice(0, 3)] })
+    const top = (await call('b', 'git-rush/daily')).top
+    assert.deepEqual(top.map(row => row.name), ['Asha', 'Ravi'])
+    assert.ok(top[1].you)
+    assert.equal((await call('a', 'git-rush')).total, 0, 'daily scores do not change level totals')
+  } finally { await DB.close?.() }
+})

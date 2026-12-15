@@ -3,7 +3,7 @@
 let rules
 try { rules = await import('../frontend/rush/levels.js') }
 catch { rules = await import('../frontend/dist/rush/levels.js') } // container images keep only the built copy
-const { LEVELS, MODES, replayRun } = rules
+const { LEVELS, MODES, replayRun, DAILY, dailyLevels, todayIST } = rules
 
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value || {}
 const empty = { levels: {}, endless: 0, mastery: {}, total: 0, runs: 0 }
@@ -17,9 +17,40 @@ export async function gitRushApi({ db, request, path, user, json, body, RequestE
   }
   if (request.method === 'GET' && !action) return json(await load())
 
+  // Daily challenge: today's levels, your best today, your streak, and today's board.
+  const board = `COALESCE(g.on_board, true) AND a.suspended_at IS NULL AND a.deleted_at IS NULL`
+  async function dailyView(scope) {
+    const day = todayIST()
+    const mine = await query('SELECT score FROM git_rush_daily WHERE student=? AND day=?', user, day).first()
+    const days = new Set((await query('SELECT day FROM git_rush_daily WHERE student=? ORDER BY day DESC LIMIT 400', user).all()).results.map(row => row.day))
+    let streak = 0, t = Date.now()
+    if (!days.has(todayIST(t))) t -= 864e5
+    while (days.has(todayIST(t))) { streak++; t -= 864e5 }
+    const me = await query('SELECT college FROM profiles WHERE id=?', user).first()
+    const campus = scope !== 'all'
+    const top = (await query(`SELECT p.id, p.name, p.college, d.score FROM git_rush_daily d JOIN profiles p ON p.id=d.student
+      LEFT JOIN git_lab_progress g ON g.student=d.student LEFT JOIN accounts a ON a.id=d.student
+      WHERE d.day=? AND d.score > 0 AND ${board}${campus ? ' AND lower(p.college)=lower(?)' : ''} ORDER BY d.score DESC, d.updated_at ASC LIMIT 10`,
+      day, ...(campus ? [me?.college || ''] : [])).all()).results
+    return { day, scope: campus ? 'campus' : 'all', levels: dailyLevels(day).map(({ id, n, title }) => ({ id, n, title })), best: mine?.score || 0, played: Boolean(mine), streak,
+      top: top.map((row, index) => ({ rank: index + 1, name: row.name, college: row.college, score: row.score, you: row.id === user })) }
+  }
+  if (request.method === 'GET' && action === 'daily') return json(await dailyView(new URL(request.url).searchParams.get('scope')))
+
   if (request.method === 'PUT' && action === 'run') {
     const input = await body(request, 60000)
     const level = input?.level, mode = input?.mode
+    const daily = typeof level === 'string' && DAILY.exec(level)
+    if (daily) {
+      // Today's challenge, or yesterday's for a run that finished just after midnight.
+      if (![todayIST(), todayIST(Date.now() - 864e5)].includes(daily[1]) || mode !== 'medium') throw new RequestError(400, 'That daily challenge is closed. Play today\'s one!')
+      const result = replayRun(level, mode, input?.picks)
+      if (!result) throw new RequestError(422, 'That run could not be checked. Play it again and it will save.')
+      const before = await query('SELECT score FROM git_rush_daily WHERE student=? AND day=?', user, daily[1]).first()
+      await query(`INSERT INTO git_rush_daily(student, day, score, walls) VALUES (?, ?, ?, ?) ON CONFLICT(student, day) DO UPDATE SET
+        score=GREATEST(git_rush_daily.score, excluded.score), walls=GREATEST(git_rush_daily.walls, excluded.walls), updated_at=now()`, user, daily[1], result.score, result.walls).run()
+      return json({ result, best: !before || result.score > before.score, daily: await dailyView('campus') })
+    }
     if (level !== 'endless' && !LEVELS.some(item => item.id === level)) throw new RequestError(400, 'Unknown level.')
     if (!MODES[mode] || mode === 'training') throw new RequestError(400, 'Unknown mode.')
     const result = replayRun(level, mode, input?.picks, input?.pieces ?? null)

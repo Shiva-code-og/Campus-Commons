@@ -1,7 +1,7 @@
 import { copyFile, mkdir } from 'node:fs/promises'
 
 const files = [
-  ...['index.html', 'client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'git-lab-client.js', 'learn-client.js', 'git-view.js', 'git-words.js', 'icons.js', 'rush-client.js', 'rush/levels.js', 'landing.js', 'landing/rush-build.webp', 'landing/rush-wall.webp', 'campuses-client.js', 'motion.js', 'styles.css', 'favicon.svg', 'manifest.webmanifest', 'privacy.html', ...['icon-192.png', 'icon-512.png', 'maskable-512.png', 'apple-touch-icon.png'].map(icon => 'icons/' + icon)].map(file => [file, file]),
+  ...['index.html', 'client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'git-lab-client.js', 'learn-client.js', 'git-view.js', 'git-words.js', 'icons.js', 'rush-client.js', 'rush/levels.js', 'landing.js', 'landing/rush-build.webp', 'landing/rush-wall.webp', 'landing/og.jpg', 'campuses-client.js', 'motion.js', 'styles.css', 'favicon.svg', 'manifest.webmanifest', 'privacy.html', ...['icon-192.png', 'icon-512.png', 'maskable-512.png', 'apple-touch-icon.png'].map(icon => 'icons/' + icon)].map(file => [file, file]),
   ['node_modules/gsap/dist/gsap.min.js', 'vendor/gsap.js'],
   ['node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', 'vendor/inter-latin.woff2'],
   ['node_modules/@fontsource-variable/inter/LICENSE', 'vendor/inter-license.txt'],

@@ -250,11 +250,24 @@ export const starsFor = mistakes => mistakes === 0 ? 3 : mistakes === 1 ? 2 : 1
 
 // A run, step by step. Used by the game while playing and by the server to replay the same picks.
 // level: a level id or 'endless'. Each pick() returns { ok, out, after, why } or null when the run is over.
+// Daily challenge: the same three levels for everyone on a given day (India time), played back to back on Medium.
+export const DAILY = /^daily:(\d{4}-\d{2}-\d{2})$/
+export const todayIST = (now = Date.now()) => new Date(now + 5.5 * 3600_000).toISOString().slice(0, 10)
+export const hashText = text => { let h = 2166136261; for (const c of String(text)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h }
+export function dailyLevels(day) {
+  let h = hashText('daily|' + day)
+  const next = () => (h = (Math.imul(h, 1103515245) + 12345) >>> 0) / 4294967296
+  const picked = new Set()
+  while (picked.size < 3) picked.add(Math.floor(next() * LEVELS.length))
+  return [...picked].sort((a, b) => a - b).map(i => LEVELS[i])
+}
+
 export function createRun(levelId, mode) {
   const config = MODES[mode]
   const endless = levelId === 'endless'
-  const order = endless ? LEVELS : LEVELS.filter(level => level.id === levelId)
-  if (!config || !order.length || (endless !== (mode === 'endless'))) return null
+  const daily = DAILY.exec(String(levelId))
+  const order = endless ? LEVELS : daily ? dailyLevels(daily[1]) : LEVELS.filter(level => level.id === levelId)
+  if (!config || !order.length || (endless !== (mode === 'endless')) || (daily && mode !== 'medium')) return null
   let levelIndex = 0, stepIndex = 0, state = null, story = null
   const stats = { score: 0, combo: 0, bestCombo: 0, mistakes: 0, walls: 0, done: false, over: false, history: [], mastery: {} }
   const level = () => order[levelIndex % order.length]
@@ -291,7 +304,7 @@ export function createRun(levelId, mode) {
         story = null
         stepIndex++
         if (stepIndex >= level().steps.length) {
-          if (endless) { levelIndex++; begin() }
+          if (endless || levelIndex + 1 < order.length) { levelIndex++; begin() }
           else { stats.done = true; if (config.points && Number.isFinite(config.lives)) stats.score += 50 * (config.lives - stats.mistakes) }
         } else enter()
         return result
@@ -317,11 +330,12 @@ export function replayRun(levelId, mode, picks, pieces = null) {
     if (!runner.pick(line)) return null
   }
   const { stats } = runner
-  if (levelId === 'endless' ? !stats.over : !stats.done) return null
+  const daily = DAILY.test(String(levelId))
+  if (levelId === 'endless' ? !stats.over : daily ? !(stats.done || stats.over) : !stats.done) return null
   // The word-building run before the walls is optional (older clients skip it); when sent, it must check out.
   let build = null
   if (pieces != null) { build = scorePieces(levelId, mode, pieces); if (!build) return null }
-  return { score: stats.score + (build?.bonus || 0), build, mistakes: stats.mistakes, walls: stats.walls, bestCombo: stats.bestCombo, stars: levelId === 'endless' ? 0 : starsFor(stats.mistakes), mastery: stats.mastery }
+  return { score: stats.score + (build?.bonus || 0), build, mistakes: stats.mistakes, walls: stats.walls, bestCombo: stats.bestCombo, stars: levelId === 'endless' || (daily && !stats.done) ? 0 : starsFor(stats.mistakes), done: stats.done, mastery: stats.mastery }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

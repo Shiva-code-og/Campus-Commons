@@ -2071,3 +2071,17 @@ body.workspace { font-size: .94rem; line-height: 1.5; }
 .lx-copy h1 { font-size: clamp(2.4rem, 4.6vw, 4.5rem); }
 .lx-nowrap { white-space: nowrap; }
 @media (max-width: 640px) { .lx-copy h1 { font-size: clamp(2.1rem, 10vw, 2.8rem); } }
+/* Git Rush: daily challenge */
+.gr-daily { display: grid; gap: 6px; width: 100%; padding: 16px; border-radius: 16px; border: 1px solid #ffd27a; background: linear-gradient(135deg, #5a3a10, #2a1608 70%); color: #fff; text-align: left; cursor: pointer; box-shadow: 0 10px 30px #ff9a3a33; transition: transform .2s, box-shadow .2s; }
+.gr-daily:hover { transform: translateY(-2px); box-shadow: 0 14px 36px #ff9a3a55; }
+.gr-daily-top { display: flex; justify-content: space-between; align-items: center; }
+.gr-daily-top b { font: 800 1.15rem Manrope, sans-serif; }
+.gr-daily-top em { font-style: normal; font-weight: 800; padding: 2px 9px; border-radius: 999px; background: #ff7a45; color: #fff; }
+.gr-daily small { color: #ffd9a8; font-size: .82rem; }
+.gr-daily-meta { color: #fff4e0; font-size: .82rem; }
+.gr-daily-top3 { display: grid; gap: 3px; margin: 6px 0 0; padding: 8px 0 0; list-style: none; border-top: 1px solid #ffffff22; font-size: .8rem; }
+.gr-daily-top3 li { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; color: #f0dcc4; }
+.gr-daily-top3 li.you { color: #ffd27a; font-weight: 700; }
+.gr-daily-top3 i { font-style: normal; font-weight: 800; color: #ffb347; }
+.gr-daily-top3 em { font-style: normal; font-weight: 700; }
+.gr-daily-result { margin: 0; padding: 10px 14px; border-radius: 12px; background: #ff7a4522; border: 1px solid #ff7a4577; color: #ffe2bf; text-align: center; font-size: 1rem; }

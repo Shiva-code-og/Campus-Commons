@@ -50,6 +50,20 @@ piece you get right.
 The server replays the pieces you picked to award the build bonus (`scorePieces`). The run is skipped in
 Endless.
 
+## Daily challenge
+
+Every day, by India time, everyone plays the same three levels back to back on Medium.
+
+- **The levels** come from `dailyLevels(day)` in `levels.js`.
+- **The walls are the same for everyone:** the seed comes from the date (`hashText`).
+- **The server** checks each run by replaying it. It accepts today's run, and yesterday's to cover runs that
+  finish just after midnight.
+- **Scores:** it keeps your best score of the day in `git_rush_daily` (migration 0027) and works out your streak.
+- **`GET /api/git-rush/daily?scope=campus|all`** returns today's levels, your best today, your streak and the
+  top 10.
+- **Results:** the results screen shows your streak and your rank at your college. **Share** uses the phone's
+  share sheet, or copies the text on laptops.
+
 ## Online races
 
 **Race a friend** pits two students against each other on the same level and difficulty.

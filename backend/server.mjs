@@ -87,7 +87,7 @@ const contentTypes = new Map([
   ['/', 'text/html'], ['/styles.css', 'text/css'], ['/favicon.svg', 'image/svg+xml'], ['/privacy.html', 'text/html'], ['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', 'text/javascript'],
   ...['icon-192.png', 'icon-512.png', 'maskable-512.png', 'apple-touch-icon.png'].map(icon => ['/icons/' + icon, 'image/png']),
   ['/vendor/inter-latin.woff2', 'font/woff2'],
-  ['/landing/rush-build.webp', 'image/webp'], ['/landing/rush-wall.webp', 'image/webp'],
+  ['/landing/rush-build.webp', 'image/webp'], ['/landing/rush-wall.webp', 'image/webp'], ['/landing/og.jpg', 'image/jpeg'],
   ['/rush/assets/runner.glb', 'model/gltf-binary'], ['/rush/assets/props.glb', 'model/gltf-binary'],
   ['/vendor/manrope-latin.woff2', 'font/woff2'],
   ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'git-lab-client.js', 'learn-client.js', 'git-view.js', 'git-words.js', 'icons.js', 'rush-client.js', 'rush/rush.js', 'rush/levels.js', 'landing.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js'].map(file => ['/' + file, 'text/javascript']),
