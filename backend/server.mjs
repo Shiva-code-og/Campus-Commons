@@ -294,6 +294,7 @@ const realtime = campusRealtime(server, {
   origins,
   account,
   hasProfile: id => DB.prepare('SELECT id FROM profiles WHERE id=?').bind(id).first(),
+  nameOf: async id => (await DB.prepare('SELECT name FROM profiles WHERE id=?').bind(id).first())?.name || 'Student',
   adapter: pub && createAdapter(pub, sub),
   ticketSecret: REALTIME_TICKET_SECRET,
   presence,

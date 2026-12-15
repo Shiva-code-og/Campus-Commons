@@ -19,7 +19,7 @@ await mkdir(new URL('./dist/rush/assets/', import.meta.url), { recursive: true }
 const { build } = await import('esbuild')
 const { fileURLToPath } = await import('node:url')
 await build({ entryPoints: [fileURLToPath(new URL('rush/main.js', import.meta.url))], bundle: true, format: 'esm', minify: true,
-  target: 'es2022', outfile: fileURLToPath(new URL('dist/rush/rush.js', import.meta.url)), legalComments: 'none', logLevel: 'warning' })
+  target: 'es2022', outfile: fileURLToPath(new URL('dist/rush/rush.js', import.meta.url)), legalComments: 'none', logLevel: 'warning', external: ['/vendor/*'] })
 await Promise.all(files.map(([source, destination]) =>
   copyFile(new URL(source, import.meta.url), new URL('dist/' + destination, import.meta.url))))
 const hashed = [...files, [null, 'rush/rush.js']]

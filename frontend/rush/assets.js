@@ -38,6 +38,9 @@ export async function loadAssets(onProgress = () => {}) {
     Bronze: new THREE.MeshStandardMaterial({ color: '#c08a44', metalness: .9, roughness: .34, vertexColors: true }),
     Rock: new THREE.MeshStandardMaterial({ map: tex(rockTex.color), color: '#b09080', roughness: 1, flatShading: true, vertexColors: true }),
     Coal: new THREE.MeshStandardMaterial({ color: '#2a1208', emissive: '#ff6a1a', emissiveIntensity: 3.2, roughness: .8 }),
+    Cloth: new THREE.MeshStandardMaterial({ color: '#a52a22', roughness: .95, vertexColors: true, side: THREE.DoubleSide }),
+    Copper: new THREE.MeshStandardMaterial({ color: '#c8794a', metalness: .9, roughness: .35, vertexColors: true }),
+    Gold: new THREE.MeshStandardMaterial({ color: '#e0b040', metalness: .95, roughness: .3, vertexColors: true, side: THREE.DoubleSide }),
   }
   // One entry per prop: its meshes (geometry + material), ready to clone.
   const library = {}

@@ -1,7 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { Server } from 'socket.io'
+import { attachRushRooms } from './rush-rooms.mjs'
 
-export function campusRealtime(server, { origins, account, hasProfile, adapter, ticketSecret, presence }) {
+export function campusRealtime(server, { origins, account, hasProfile, adapter, ticketSecret, presence, nameOf }) {
   const key = ticketSecret || randomBytes(32)
   const sign = text => createHmac('sha256', key).update(text).digest('base64url')
   const io = new Server(server, { serveClient: false, transports: ['websocket'] })
@@ -51,6 +52,7 @@ export function campusRealtime(server, { origins, account, hasProfile, adapter, 
       presence?.remove(socket.data.student, socket.id)
     })
   })
+  const races = attachRushRooms(io, { nameOf })
   return {
     ticket,
     disconnectSession: fingerprint => io.in(sessionRoom(fingerprint)).disconnectSockets(true),
@@ -58,6 +60,6 @@ export function campusRealtime(server, { origins, account, hasProfile, adapter, 
     emitUpdate: (students, type) => io.to(students).emit('workspace-update', type),
     emitLocalUpdate: (students, type) => io.local.to(students).emit('workspace-update', type),
     emitTyping: (students, detail) => io.to(students).volatile.emit('conversation-typing', detail),
-    close: () => io.close(),
+    close: () => { races.close(); io.close() },
   }
 }

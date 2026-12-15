@@ -14,6 +14,7 @@ import { gitQuest } from '../git-lab-client.js'
 import { createGitView, areasOf } from '../git-view.js'
 import { LEVELS, MODES, ENVS, DOES, createRun, judge, optionsFor, iconOf, subOf, starsFor, piecesOf, pieceOptions, scorePieces } from './levels.js'
 import { createPieceRow } from './pieces.js'
+import { createRace, seededRandom } from './race.js'
 import { createArena, LANE } from './arena.js'
 import { createWall, laneX } from './wall.js'
 import { createHuman, OUTFITS } from './human.js'
@@ -45,7 +46,7 @@ const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-
 const configLine = state => `<span>⚙ git config</span> ${state.config.name ? `user.name=<b>${esc(state.config.name)}</b>` : '<i>user.name not set</i>'} · ${state.config.email ? `user.email=<b>${esc(state.config.email)}</b>` : '<i>user.email not set</i>'}`
 const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3L2.9 9.5l6.3-.9z"/></svg>'
 
-export async function startRush({ root, api, notify }) {
+export async function startRush({ root, api, notify, session }) {
   const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches
   // Models made in Blender. If they fail to load, the game still runs with the code-built versions.
   const loadingLabel = root.querySelector('.gr-loading span')
@@ -64,12 +65,16 @@ export async function startRush({ root, api, notify }) {
       </div>
       <ol class="gr-walls" id="gr-walls" aria-label="Walls in this level"></ol>
       <div class="gr-build" id="gr-build" hidden aria-live="polite"></div>
+      <div class="gr-race" id="gr-race" hidden></div>
+      <div class="gr-callout" id="gr-callout" aria-hidden="true"></div>
+      <div class="gr-hint" id="gr-hint" hidden>${touch ? 'Swipe or tap ◀ ▶ to change lane' : '<kbd>A</kbd> <kbd>D</kbd> or <kbd>◀</kbd> <kbd>▶</kbd> to change lane'}</div>
       <div class="gr-repo" id="gr-repo"><canvas id="gr-repo-canvas"></canvas><footer id="gr-config"></footer></div>
       <ol class="gr-lanes" id="gr-lanes" aria-label="Passages, left to right"></ol>
       <div class="gr-touch" id="gr-touch"${touch ? '' : ' hidden'}><button type="button" id="gr-left" aria-label="Move left">◀</button><button type="button" id="gr-right" aria-label="Move right">▶</button></div>
       <button type="button" class="gr-go" id="gr-go" hidden>Run through ▶<small>Space</small></button>
       <div class="gr-pop" id="gr-pop" aria-live="polite"></div>
       <div class="gr-count" id="gr-count" hidden></div>
+      <div class="gr-title" id="gr-title" hidden></div>
     </div>
     <div class="gr-screen" id="gr-screen"></div>
   </div>`
@@ -157,7 +162,7 @@ export async function startRush({ root, api, notify }) {
   const game = {
     state: 'menu', level: LEVELS[0], mode: localStorage.getItem('git-rush-mode') || 'easy', count: 1,
     run: null, picks: [], wall: null, wallState: 'none', correct: [], wallsCleared: 0,
-    gap: 0, timer: 0, floor: 0, shake: 0, lanes: 3, locked: false, saved: null, phase: 'walls', build: null, rows: [], row: null,
+    gap: 0, timer: 0, floor: 0, shake: 0, lanes: 3, locked: false, saved: null, phase: 'walls', build: null, rows: [], row: null, race: null, attempts: {}, slow: 0, fireworks: 0, intro: 0,
   }
   if (!MODES[game.mode] || game.mode === 'endless') game.mode = 'easy'
   const unlocked = index => index === 0 || Boolean(progress.levels?.[LEVELS[index - 1].id])
@@ -225,6 +230,22 @@ export async function startRush({ root, api, notify }) {
     clearTimeout(popTimer); popTimer = setTimeout(() => { el.className = 'gr-pop' }, 1300)
   }
 
+  // A big word in the middle of the screen for streaks and combos.
+  let calloutTimer = null
+  function callout(text, kind = '') {
+    const el = $('gr-callout')
+    el.className = 'gr-callout'; void el.offsetWidth
+    el.className = 'gr-callout show ' + kind; el.textContent = text
+    clearTimeout(calloutTimer); calloutTimer = setTimeout(() => { el.className = 'gr-callout' }, 900)
+  }
+  const buzz = ms => { if (touch) navigator.vibrate?.(ms) }
+  // In a race both players get the same passages: the shuffle comes from the race seed, the step and the try.
+  const randomFor = (...keys) => {
+    if (!game.race) return Math.random
+    const key = keys.join(':'); game.attempts[key] = (game.attempts[key] || 0) + 1
+    return seededRandom(game.race.seed, key, game.attempts[key])
+  }
+
   // ---------------------------------------------------------------------------------------------------------
   // Screens: levels, learn, wrong answer, pause, results.
   // ---------------------------------------------------------------------------------------------------------
@@ -236,6 +257,8 @@ export async function startRush({ root, api, notify }) {
 
   function home() {
     game.state = 'menu'; hud.hidden = true; clearWall(); clearRows(); game.build = null; game.run = null
+    if (game.race) { race.leave(); game.race = null }
+    removeGhost(); $('gr-race').hidden = true
     setPlayers(1); arena.setEnv('lava'); arena.setLanes(3)
     players[0].human.set('idle')
     sound.music(false)
@@ -252,6 +275,7 @@ export async function startRush({ root, api, notify }) {
         }).join('')}</section>`).join('')}</div>
       <div class="gr-home-side">
         <button type="button" class="gr-endless" data-endless><b>∞ Endless</b><small>Every level back to back, faster and faster. Best: ${progress.endless || 0}</small></button>
+        <button type="button" class="gr-endless gr-race-btn" data-race><b>⚔️ Race a friend</b><small>Online: the same level and the same walls, at the same moment.</small></button>
         <button type="button" class="gr-link" data-board>🏆 Leaderboard</button>
         <button type="button" class="gr-link" data-settings>⚙ Graphics and sound</button>
         <a class="gr-link" href="/?page=git-lab">← Back to Learn Git</a>
@@ -260,6 +284,7 @@ export async function startRush({ root, api, notify }) {
     screen.querySelectorAll('[data-level]').forEach(button => button.onclick = () => learn(LEVELS.find(level => level.id === button.dataset.level)))
     screen.querySelector('[data-endless]').onclick = () => learnEndless()
     screen.querySelector('[data-board]').onclick = board
+    screen.querySelector('[data-race]').onclick = raceMenu
     screen.querySelector('[data-settings]').onclick = settings
   }
 
@@ -370,6 +395,11 @@ export async function startRush({ root, api, notify }) {
     game.level = levelId === 'endless' ? null : game.run.level
     game.picks = []; game.wallsCleared = 0; game.saved = null
     clearRows(); game.build = null; game.phase = levelId === 'endless' ? 'walls' : 'build'
+    game.attempts = {}; game.slow = 0; game.fireworks = 0; game.intro = 0
+    const title = $('gr-title'), lvl = game.run.level
+    title.innerHTML = `<small>${levelId === 'endless' ? 'Endless' : `Level ${lvl.n} · ${esc(ENVS[lvl.env].name)}`}${game.race ? ' · Race' : ''}</small><b>${levelId === 'endless' ? 'How far can you go?' : esc(lvl.title)}</b><span>${MODES[mode].label}</span>`
+    title.hidden = false; title.className = 'gr-title show'
+    shell.classList.add('is-cine')
     $('gr-build').hidden = true; $('gr-repo').hidden = false; $('gr-walls').hidden = false; hud.classList.remove('is-build')
     game.lanes = MODES[mode].choices
     setPlayers(touch ? 1 : game.count)
@@ -398,6 +428,9 @@ export async function startRush({ root, api, notify }) {
       sound.tick(n)
       if (n === 0) {
         setTimeout(() => { el.hidden = true }, 500)
+        $('gr-title').className = 'gr-title'; shell.classList.remove('is-cine')
+        setTimeout(() => { $('gr-title').hidden = true }, 500)
+        if (!localStorage.getItem('git-rush-hinted')) $('gr-hint').hidden = false
         game.state = 'play'
         players.forEach(p => p.human.set('run'))
         sound.music(true)
@@ -430,7 +463,7 @@ export async function startRush({ root, api, notify }) {
   }
   function spawnRow(first = false) {
     const b = game.build, piece = b.words[b.at]
-    const options = pieceOptions(piece, game.runMode)
+    const options = pieceOptions(piece, game.runMode, randomFor('piece', b.at))
     const row = createPieceRow(scene, options.map(text => ({ text, icon: piece.icon, label: piece.label })), arena.textures.glow)
     row.options = options; row.correct = options.indexOf(piece.text); row.active = true
     row.z = -Math.max(12, b.speed * BUILD[game.runMode].read) - (first ? 14 : 0)
@@ -455,11 +488,11 @@ export async function startRush({ root, api, notify }) {
         const step = game.run.level.steps[piece.step]
         sound.right()
         pop(`${iconOf(step.cmd)} <code>${esc(step.cmd)}</code><small>${esc(step.explain)}</small>`, 'built')
-      } else if (b.streak > 2 && b.streak % 5 === 0) pop(`Streak ×${b.streak}!`, 'good')
+      } else if (b.streak > 2 && b.streak % 5 === 0) callout(b.streak >= 15 ? 'ON FIRE!' : b.streak >= 10 ? 'BLAZING!' : `STREAK ×${b.streak}`, b.streak >= 10 ? 'hot' : '')
     } else {
       row.shatter(players[wrong].lane); row.reveal(row.correct)
       effects.sparks(row.position(players[wrong].lane), '#ff5a4e', 26)
-      b.misses++; b.streak = 0; game.shake = .3
+      b.misses++; b.streak = 0; game.shake = .3; buzz(40)
       sound.miss()
       pop(`Not <code>${esc(pick)}</code><small>Next is ${piece.icon} a ${esc(piece.label)}: it comes again</small>`, 'warn')
     }
@@ -499,7 +532,7 @@ export async function startRush({ root, api, notify }) {
   function clearWall() { game.wall?.dispose(); game.wall = null; game.wallState = 'none' }
   function spawnWall(distance = SPAWN) {
     const { run } = game
-    const options = optionsFor(run.step, game.runMode)
+    const options = optionsFor(run.step, game.runMode, randomFor('wall', run.level.id, run.stepIndex))
     game.correct = options.map(line => judge(run.state, run.step, line).ok)
     clearWall()
     game.wall = createWall(scene, options, textures, { lock: lockDistance() })
@@ -516,7 +549,10 @@ export async function startRush({ root, api, notify }) {
     const next = Math.max(0, Math.min(game.lanes - 1, player.lane + direction))
     const other = players.find(p => p !== player)
     if (other && Math.abs(next - other.lane) > 2) { sound.locked(); pop('The chain only reaches two lanes', 'warn'); return }
-    if (next !== player.lane) { player.lane = next; sound.move(); renderLanes() }
+    if (next !== player.lane) {
+      player.lane = next; sound.move(); renderLanes()
+      if (!$('gr-hint').hidden) { $('gr-hint').hidden = true; localStorage.setItem('git-rush-hinted', '1') }
+    }
   }
   function setLane(player, lane) { if (player) moveLane(player, lane - player.lane) }
 
@@ -535,6 +571,9 @@ export async function startRush({ root, api, notify }) {
     if (wrongPlayer < 0) {
       wall.open(right)
       effects.sparks(wall.doorPosition(right).setY(2.6), '#ffc070', 60)
+      game.slow = .5; sound.whoosh(); buzz(25)
+      const combo = run.stats.combo + 1
+      if (combo >= 2) callout(combo >= 6 ? 'UNSTOPPABLE!' : combo >= 4 ? 'AWESOME!' : combo === 3 ? 'GREAT!' : 'NICE!', combo >= 4 ? 'hot' : '')
       game.wallState = 'passing'
       game.wallsCleared++
       sound.door(); sound.right()
@@ -560,6 +599,7 @@ export async function startRush({ root, api, notify }) {
     game.wallState = 'stopped'
     game.wall.shake()
     game.shake = .5
+    buzz([60, 40, 60])
     players.forEach(p => { effects.dust(new THREE.Vector3(p.x, .6, p.z - .6), 34); effects.sparks(new THREE.Vector3(p.x, 1.2, p.z - .7), '#ff8a50', 18) })
     sound.wrong()
     players.forEach(p => p.human.set('stumble'))
@@ -618,6 +658,8 @@ export async function startRush({ root, api, notify }) {
     sound.music(false); sound.rumble(0)
     won ? sound.level() : sound.over()
     players.forEach(p => p.human.set(won ? 'celebrate' : 'defeat'))
+    if (won) game.fireworks = 3.2
+    $('gr-hint').hidden = true
     const { run } = game, { stats } = run, endless = game.runMode === 'endless'
     const scored = game.runMode !== 'training' && (endless || won)
     const stars = won && !endless ? starsFor(stats.mistakes) : 0
@@ -630,6 +672,7 @@ export async function startRush({ root, api, notify }) {
       <h2>${endless ? `${stats.walls} walls survived` : won ? 'Level complete!' : 'Out of lives'}</h2>
       ${won && !endless ? `<div class="gr-stars big">${[1, 2, 3].map(s => `<i class="${s <= stars ? 'on' : ''}">${STAR}</i>`).join('')}</div>` : ''}
       <div class="gr-numbers"><span><b>${stats.score + (build?.bonus || 0)}</b><small>score</small></span><span><b>${stats.bestCombo}</b><small>best combo</small></span><span><b>${stats.mistakes}</b><small>mistakes</small></span></div>
+      ${game.race ? '<div class="gr-race-result" id="gr-race-result"></div>' : ''}
       ${build ? `<p class="gr-note">Build run: ${build.words.length} pieces, ${build.misses ? `${build.misses} missed` : 'no misses'}${build.bonus ? `, +${build.bonus} bonus` : ''}.</p>` : ''}
       <p class="gr-save" id="gr-save">${scored ? 'Saving…' : game.runMode === 'training' ? 'Training runs are not scored. Try Easy next!' : 'Finish the level to save a score.'}</p>
       ${endless ? '' : `<h3>The workflow</h3><ol class="gr-review">${level.steps.map((step, i) => {
@@ -642,6 +685,12 @@ export async function startRush({ root, api, notify }) {
         ${level ? '<button type="button" class="gr-ghost" id="gr-relearn">Review lesson</button>' : ''}
         <button type="button" class="${won && next ? 'gr-ghost' : 'gr-primary'}" id="gr-retry">Play again <small>R</small></button>
         ${won && next ? `<button type="button" class="gr-primary" id="gr-next-level">Next: ${esc(next.title)} ▶</button>` : ''}</div></div>`, 'gr-screen-modal')
+    if (game.race) {
+      game.race.mine = { score: stats.score + (build?.bonus || 0), done: won, walls: stats.walls }
+      race.finish(game.race.mine)
+      renderRaceResult()
+      $('gr-retry').hidden = true; if ($('gr-next-level')) $('gr-next-level').hidden = true
+    }
     $('gr-levels').onclick = home
     $('gr-retry').onclick = () => begin(game.levelId, game.runMode)
     if (level) $('gr-relearn').onclick = () => { hud.hidden = true; learn(level) }
@@ -656,6 +705,145 @@ export async function startRush({ root, api, notify }) {
       const el = $('gr-save')
       if (el) el.textContent = 'Could not save this run: ' + (error.message || 'try again later.')
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Online race: lobby, a ghost runner for your friend, live progress bars and the result.
+  // ---------------------------------------------------------------------------------------------------------
+  const race = createRace({ api, session, on: {
+    room: room => { if (game.state === 'lobby') raceLobby(room) },
+    start: data => raceBegin(data),
+    progress: data => { if (game.race && data.id === game.race.opponent?.id) Object.assign(game.race.theirs, data, { seen: performance.now() }) },
+    finish: data => { if (game.race && data.id === game.race.opponent?.id) { game.race.theirsDone = data; renderRaceResult() } },
+    left: data => {
+      if (game.state === 'lobby') return
+      if (game.race && data.id === game.race.opponent?.id) { game.race.gone = true; pop(`${esc(game.race.opponent.name)} left the race`, 'warn'); removeGhost(); renderRaceResult() }
+    },
+  } })
+  let lobbyRoom = null
+  function raceMenu() {
+    game.state = 'lobby'
+    const open = LEVELS.filter((_, i) => unlocked(i))
+    showScreen(`<div class="gr-card gr-race-menu"><small class="gr-kicker">Online</small><h2>⚔️ Race a friend</h2>
+      <p class="gr-note">You both play the same level with the same walls, starting together. You see your friend as a ghost runner. Highest score wins.</p>
+      <div class="gr-race-grid">
+        <section><h3>Start a race</h3>
+          <label>Level <select id="gr-race-level">${open.map(level => `<option value="${level.id}">${level.n}. ${esc(level.title)}</option>`).join('')}</select></label>
+          <label>Difficulty <select id="gr-race-mode"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></label>
+          <button type="button" class="gr-primary" id="gr-race-create">Create race</button></section>
+        <section><h3>Join a race</h3>
+          <label>Race code <input id="gr-race-code" maxlength="5" autocomplete="off" spellcheck="false" placeholder="ABCDE"></label>
+          <button type="button" class="gr-ghost" id="gr-race-join">Join</button></section>
+      </div>
+      <p class="gr-race-status" id="gr-race-status" role="status"></p>
+      <div class="gr-actions"><button type="button" class="gr-ghost" data-home>Back</button></div></div>`, 'gr-screen-modal')
+    const status = text => { $('gr-race-status').textContent = text }
+    screen.querySelector('[data-home]').onclick = () => { race.leave(); home() }
+    $('gr-race-create').onclick = async () => {
+      status('Creating…')
+      try { raceLobby(await race.create($('gr-race-level').value, $('gr-race-mode').value)) } catch (error) { status(error.message) }
+    }
+    const join = async () => {
+      const code = $('gr-race-code').value.trim().toUpperCase()
+      if (code.length !== 5) return status('Race codes have 5 letters.')
+      status('Joining…')
+      try { raceLobby(await race.join(code)) } catch (error) { status(error.message) }
+    }
+    $('gr-race-join').onclick = join
+    $('gr-race-code').onkeydown = event => { if (event.key === 'Enter') join() }
+  }
+  function raceLobby(room) {
+    game.state = 'lobby'; lobbyRoom = room
+    const level = LEVELS.find(item => item.id === room.level)
+    const iAmHost = room.host === session?.profile?.id
+    showScreen(`<div class="gr-card gr-race-lobby"><small class="gr-kicker">Race · ${esc(level.title)} · ${MODES[room.mode].label}</small>
+      <h2>Race code</h2>
+      <div class="gr-race-code" aria-label="Race code ${room.code.split('').join(' ')}">${room.code}</div>
+      <button type="button" class="gr-ghost" id="gr-race-copy">Copy code</button>
+      <p class="gr-note">Send this code to your friend. They open Git Rush → Race a friend → Join.</p>
+      <ul class="gr-race-players">${room.players.map(p => `<li>🏃 ${esc(p.name)}${p.id === room.host ? ' <small>host</small>' : ''}</li>`).join('')}${room.players.length < 2 ? '<li class="waiting">Waiting for your friend…</li>' : ''}</ul>
+      <p class="gr-race-status" id="gr-race-status" role="status"></p>
+      <div class="gr-actions"><button type="button" class="gr-ghost" id="gr-race-leave">Leave</button>
+        ${room.players.length === 2 && iAmHost ? `<button type="button" class="gr-primary" id="gr-race-go">Start race ▶</button>` : ''}</div></div>`, 'gr-screen-modal')
+    if (room.players.length === 2 && !iAmHost) $('gr-race-status').textContent = 'Both here! Waiting for the host to start…'
+    $('gr-race-copy').onclick = () => navigator.clipboard?.writeText(room.code).then(() => { $('gr-race-copy').textContent = 'Copied ✓' }, () => {})
+    $('gr-race-leave').onclick = () => { race.leave(); lobbyRoom = null; home() }
+    if ($('gr-race-go')) $('gr-race-go').onclick = async () => {
+      try { await race.start() } catch (error) { $('gr-race-status').textContent = error.message }
+    }
+  }
+  function raceBegin({ level, mode, seed }) {
+    const room = lobbyRoom
+    const opponent = room?.players.find(p => p.id !== session?.profile?.id) || room?.players[1]
+    game.count = 1
+    game.race = { seed, opponent, theirs: { phase: 'build', at: 0, walls: 0, score: 0, lane: 1 }, theirsDone: null, mine: null, gone: false, sent: 0 }
+    hud.hidden = true
+    begin(level, mode)
+    addGhost()
+    $('gr-race').hidden = false
+  }
+  // Your friend, as a see-through runner in their lane, ahead or behind by how far they are.
+  let ghost = null
+  function addGhost() {
+    removeGhost()
+    const runner = assets ? createRunner(assets.runner, OUTFITS[1]) : createHuman(OUTFITS[1])
+    runner.root.rotation.y = Math.PI
+    runner.root.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) { m.transparent = true; m.opacity = .42; m.depthWrite = false } o.castShadow = false } })
+    const c = document.createElement('canvas'); c.width = 256; c.height = 64
+    const g = c.getContext('2d'); g.fillStyle = 'rgba(20,40,70,.8)'; g.beginPath(); g.roundRect(4, 4, 248, 56, 18); g.fill()
+    g.fillStyle = '#bfe6ff'; g.font = '700 30px Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(game.race.opponent?.name || 'Friend', 128, 33)
+    const tagTex = new THREE.CanvasTexture(c); tagTex.colorSpace = THREE.SRGBColorSpace
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tagTex, depthWrite: false, transparent: true }))
+    tag.scale.set(1.4, .35, 1); tag.position.y = 2.25; runner.root.add(tag)
+    scene.add(runner.root)
+    ghost = { runner, tag, tagTex, z: 3, x: 0 }
+  }
+  function removeGhost() {
+    if (!ghost) return
+    scene.remove(ghost.runner.root); ghost.runner.dispose(); ghost.tagTex.dispose(); ghost.tag.material.dispose(); ghost = null
+  }
+  const unitsOf = (phase, at, walls) => (phase === 'walls' ? (game.build?.words.length || 0) : at) + walls * 3
+  function raceFrame(dt, realDt) {
+    const r = game.race
+    if (!game.run) return
+    const total = (game.build?.words.length || 0) + game.run.level.steps.length * 3
+    const mine = unitsOf(game.phase, game.build?.at || 0, game.run.stats.walls)
+    const theirs = unitsOf(r.theirs.phase, r.theirs.at, r.theirs.walls)
+    if (game.state === 'play' && performance.now() - r.sent > 150) {
+      r.sent = performance.now()
+      race.progress({ phase: game.phase, at: game.build?.at || 0, walls: game.run.stats.walls, score: game.run.stats.score + (game.build?.bonus || 0), lane: players[0].lane, lives: Math.max(0, Math.min(9, game.run.lives)), stumble: players[0].human.state() === 'stumble' })
+    }
+    const bar = (name, units, score, me) => `<div class="${me ? 'me' : 'them'}"><b>${esc(name)}</b><span><i style="--w:${Math.min(100, Math.round(units / total * 100))}%"></i></span><em>${score}</em></div>`
+    if (!r.lastBars || performance.now() - r.lastBars > 200) {
+      r.lastBars = performance.now()
+      $('gr-race').innerHTML = bar('You', mine, game.run.stats.score + (game.build?.bonus || 0), true) + (r.gone ? '' : bar(r.opponent?.name || 'Friend', theirs, r.theirs.score, false))
+      $('gr-race').querySelectorAll('i').forEach(i => { i.style.width = i.style.getPropertyValue('--w') })
+    }
+    if (ghost) {
+      const targetZ = Math.max(-26, Math.min(4, -(theirs - mine) * 2.5 + (theirs === mine ? 1.2 : 0)))
+      ghost.z += (targetZ - ghost.z) * Math.min(1, realDt * 2)
+      const tx = laneX(Math.min(game.lanes - 1, r.theirs.lane), game.lanes)
+      ghost.x += (tx - ghost.x) * Math.min(1, realDt * 10)
+      ghost.runner.root.position.set(ghost.x, 0, ghost.z)
+      const state = r.theirsDone ? (r.theirsDone.done ? 'celebrate' : 'defeat') : r.theirs.stumble ? 'stumble' : game.state === 'play' ? 'run' : 'idle'
+      if (ghost.runner.state() !== state && !(state === 'run' && ghost.runner.state() === 'jump')) ghost.runner.set(state)
+      ghost.runner.update(dt, { speed: Math.max(4, game.floor) })
+    }
+  }
+  function renderRaceResult() {
+    const el = $('gr-race-result'), r = game.race
+    if (!el || !r) return
+    const name = esc(r.opponent?.name || 'Your friend')
+    if (!r.mine) return
+    if (r.gone && !r.theirsDone) { el.className = 'gr-race-result win'; el.innerHTML = `<b>🏆 You win!</b><span>${name} left the race.</span>`; return }
+    if (!r.theirsDone) { el.className = 'gr-race-result wait'; el.innerHTML = `<b>⏳ Waiting for ${name}…</b><span>Your score: ${r.mine.score}</span>`; return }
+    const a = r.mine, b = r.theirsDone
+    const won = a.done !== b.done ? a.done : a.score !== b.score ? a.score > b.score : null
+    el.className = 'gr-race-result ' + (won === null ? 'tie' : won ? 'win' : 'lose')
+    el.innerHTML = won === null ? `<b>🤝 It's a tie!</b><span>You both scored ${a.score}.</span>`
+      : won ? `<b>🏆 You win the race!</b><span>You ${a.score} · ${name} ${b.score}${!b.done ? ` (${name} ran out of lives)` : ''}</span>`
+      : `<b>${name} wins this one</b><span>You ${a.score} · ${name} ${b.score}. Ask for a rematch!</span>`
+    if (won) { game.fireworks = Math.max(game.fireworks, 2.5); sound.level() }
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -716,8 +904,10 @@ export async function startRush({ root, api, notify }) {
   function frame(now) {
     if (!alive) return
     requestAnimationFrame(frame)
-    const dt = Math.min(.05, (now - last) / 1000)
+    const realDt = Math.min(.05, (now - last) / 1000)
     last = now
+    if (game.slow > 0) game.slow -= realDt
+    const dt = realDt * (game.slow > 0 ? .32 : 1)
     const playing = game.state === 'play'
     let floor = 0
     if (playing) {
@@ -753,6 +943,10 @@ export async function startRush({ root, api, notify }) {
     }
     game.floor += (floor - game.floor) * (1 - Math.exp(-dt * 4))
     arena.update(dt, game.floor)
+    if (arena.env === 'factory') {
+      for (const top of arena.stackTops) if (Math.random() < dt * 2.2) effects.smoke(top)
+      if (playing && Math.random() < dt * 1.5) effects.steam(new THREE.Vector3((Math.random() < .5 ? -1 : 1) * 6.4, -.2, -6 - Math.random() * 20))
+    }
     effects.streaks(playing ? game.floor : 0)
     effects.update(dt, game.floor)
 
@@ -777,6 +971,16 @@ export async function startRush({ root, api, notify }) {
       if (clinkTimer < 0 && playing) { sound.clink(); clinkTimer = 1.2 + Math.random() * 2 }
     }
 
+    if (game.race) raceFrame(dt, realDt)
+    if (game.fireworks > 0) {
+      game.fireworks -= realDt
+      if (Math.random() < realDt * 5) {
+        const colors = ['#ffd27a', '#7ad8ff', '#ff7ab8', '#9dff7a', '#ffffff']
+        effects.sparks(new THREE.Vector3((Math.random() - .5) * 10, 5 + Math.random() * 4, -4 - Math.random() * 8), colors[Math.floor(Math.random() * colors.length)], 70)
+        sound.pop?.()
+      }
+    }
+
     // Camera: behind the runners while playing, a slow orbit in menus.
     const cx = players.reduce((s, p) => s + p.x, 0) / players.length
     if (['play', 'countdown', 'wrong', 'paused'].includes(game.state)) {
@@ -784,11 +988,24 @@ export async function startRush({ root, api, notify }) {
       const wide = players.length === 2 || game.lanes === 4 ? 1 : 0
       camTarget.set(cx * .5, (portrait ? 5.2 : 3.6) + wide * .9, (portrait ? 9.4 : 6.4) + wide * 1.9)
       look.set(cx * .75, 1.7, -10)
+      if (game.state === 'countdown') {
+        // Intro: start high in front of the runner looking back, then swing round behind.
+        game.intro = Math.min(1, game.intro + realDt / 2.6)
+        const k = 1 - (1 - game.intro) ** 3, a = (1 - k) * Math.PI * .85
+        camTarget.set(cx + Math.sin(a) * 9 * (1 - k * .3), 3.6 + (1 - k) * 5, Math.cos(a) * (6.4 + wide * 1.9) - (1 - k) * 2)
+        look.set(cx, 1.3, -10 * k)
+      }
     } else {
       orbit += dt * .12
-      const r = game.state === 'results' ? 5.2 : 6.5
-      camTarget.set(cx + Math.sin(orbit) * r, 2.2 + Math.sin(orbit * .7) * .4, Math.cos(orbit) * r - 1)
-      look.set(cx, 1.15, 0)
+      if (game.state === 'results' && game.fireworks > -2 && players[0]?.human.state() === 'celebrate') {
+        // Hero shot: in front of the winner, low, slowly drifting.
+        camTarget.set(cx + Math.sin(orbit * 2) * 1.6, 1.5, -4.4)
+        look.set(cx, 1.25, 0)
+      } else {
+        const r = game.state === 'results' ? 5.2 : 6.5
+        camTarget.set(cx + Math.sin(orbit) * r, 2.2 + Math.sin(orbit * .7) * .4, Math.cos(orbit) * r - 1)
+        look.set(cx, 1.15, 0)
+      }
     }
     if (playing) camTarget.y += Math.sin(now / 1000 * 9.5) * .03 * Math.min(1, game.floor / 4)
     camera.position.lerp(camTarget, 1 - Math.exp(-dt * 4))
@@ -802,7 +1019,7 @@ export async function startRush({ root, api, notify }) {
     if (composer) composer.render(dt); else renderer.render(scene, camera)
 
     // Keep the frame rate up on weaker laptops by lowering the resolution a little.
-    frameTimes.push(dt)
+    frameTimes.push(realDt)
     if (frameTimes.length >= 90) {
       const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length
       frameTimes = []

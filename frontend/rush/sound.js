@@ -79,6 +79,7 @@ export function createSound() {
     locked() { tone(200, 0, .08, { type: 'square', gain: .04 }) },
     pick(streak = 0) { const f = 620 * 2 ** (Math.min(streak, 14) / 12); tone(f, 0, .12, { type: 'square', gain: .05 }); tone(f * 1.5, .04, .16, { type: 'triangle', gain: .06 }) },
     miss() { tone(180, 0, .22, { type: 'sawtooth', gain: .06, slide: .6 }); burst(0, .15, .2, { low: 60, high: 300 }) },
+    pop() { burst(0, .25, .12, { low: 900, high: 5000 }); tone(120 + Math.random() * 80, 0, .2, { type: 'triangle', gain: .05, slide: .5 }) },
     whoosh() { burst(0, .3, .08, { low: 600, high: 3000 }) },
     right() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, i * .07, .4, { type: 'triangle', gain: .09 })); burst(.05, .5, .12, { low: 150, high: 700 }) },
     wrong() { burst(0, .4, .5, { low: 40, high: 220 }); tone(220, .05, .5, { type: 'sawtooth', gain: .06, slide: .5 }); tone(160, .15, .5, { type: 'sawtooth', gain: .05, slide: .5 }) },

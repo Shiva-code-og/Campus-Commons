@@ -45,6 +45,9 @@ export function createEffects(scene, { glowTex, quality = 'medium' }) {
   const dustMat = new THREE.PointsMaterial({ map: glowTex, size: .5, vertexColors: true, transparent: true, depthWrite: false, opacity: .55 })
   owned.push(sparkMat, dustMat)
   const sparks = pool(scene, quality === 'low' ? 160 : 420, sparkMat)
+  const smokeMat = new THREE.PointsMaterial({ map: glowTex, size: 9, vertexColors: true, transparent: true, depthWrite: false, opacity: .5, sizeAttenuation: true })
+  owned.push(smokeMat)
+  const smoke = pool(scene, quality === 'low' ? 40 : 120, smokeMat)
   const dust = pool(scene, quality === 'low' ? 80 : 220, dustMat)
 
   // Light shafts: soft additive beams slanting down through the haze.
@@ -90,10 +93,12 @@ export function createEffects(scene, { glowTex, quality = 'medium' }) {
     streaks(speed) { streakSpeed = speed },
     sparks(at, color = '#ffc070', n = 40) { sparks.emit(at, { n, color, speed: 4.5, up: 5, life: .9, gravity: 11, drag: 1 }) },
     dust(at, n = 26, color = '#8a6a52') { dust.emit(at, { n, color, speed: 1.6, up: 1.4, life: 1.3, gravity: .6, drag: 2.2, jitter: 1.2 }) },
+    smoke(at) { smoke.emit(at, { n: 1, color: '#3a3330', speed: .6, up: 2.5, life: 7, gravity: -.35, drag: .05, jitter: 1.5 }) },
+    steam(at) { dust.emit(at, { n: 4, color: '#d8d0c8', speed: .4, up: 2.2, life: 1.2, gravity: -1, drag: 1.5, jitter: .3 }) },
     puff(at) { dust.emit(at, { n: 2, color: '#7a5a44', speed: .5, up: .5, life: .6, gravity: 0, drag: 3, jitter: .15 }) },
     update(dt, scroll) {
       time += dt
-      sparks.update(dt, scroll); dust.update(dt, scroll)
+      sparks.update(dt, scroll); dust.update(dt, scroll); smoke.update(dt, 0)
       const k = Math.max(0, Math.min(1, (streakSpeed - 9) / 10))
       streakMat.opacity += (k * .55 - streakMat.opacity) * Math.min(1, dt * 4)
       streakLines.visible = streakMat.opacity > .01
@@ -109,6 +114,6 @@ export function createEffects(scene, { glowTex, quality = 'medium' }) {
       fallTex.offset.y = -time * .35
       shafts.children.forEach((s, i) => { s.material.opacity = .07 + Math.sin(time * .4 + i) * .025 })
     },
-    dispose() { sparks.dispose(); dust.dispose(); scene.remove(shafts, falls, streakLines); for (const o of owned) o.dispose() },
+    dispose() { sparks.dispose(); dust.dispose(); smoke.dispose(); scene.remove(shafts, falls, streakLines); for (const o of owned) o.dispose() },
   }
 }

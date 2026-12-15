@@ -1,6 +1,6 @@
 // Git Rush page shell. The game itself (three.js and the arena, about 200 KB gzipped) is downloaded only when
 // this page opens, so the rest of Campus Commons stays as light as before.
-export async function gitRush({ show, safe, api, notify }) {
+export async function gitRush({ show, safe, api, notify, session }) {
   const webgl = (() => { try { return Boolean(document.createElement('canvas').getContext('webgl2')) } catch { return false } })()
   if (!webgl) {
     show(`<section class="hero"><h1>Git Rush</h1><p>This browser can't show 3D graphics (WebGL 2 is off or not supported). Learn Git teaches the same commands and works everywhere.</p></section>
@@ -12,7 +12,7 @@ export async function gitRush({ show, safe, api, notify }) {
   const stage = document.getElementById('gr-stage')
   try {
     const { startRush } = await import('/rush/rush.js')
-    const game = await startRush({ root: stage, api, notify })
+    const game = await startRush({ root: stage, api, notify, session })
     if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__gitRush = game // for local browser tests
   } catch (error) {
     console.error(error)

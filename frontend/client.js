@@ -1042,7 +1042,7 @@ try {
     }
     else if (page === 'git-rush' || page === 'gitcraft') {
       const { gitRush } = await import('/rush-client.js')
-      await gitRush({show,safe,api,notify})
+      await gitRush({show,safe,api,notify,session})
     }
     else if (page === 'git-lab' || page === 'git-quest') {
       const { learn } = await import('/learn-client.js')

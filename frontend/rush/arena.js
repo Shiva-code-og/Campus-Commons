@@ -192,6 +192,29 @@ export function createArena(scene, { quality = 'medium', props = null } = {}) {
     far.add(g)
   }
 
+  // World-specific dressing, shown only in its own world (setEnv).
+  const themed = { fortress: [], factory: [] }, gears = [], stackTops = []
+  if (props) {
+    // Stone Fortress: war banners on the arch pillars, ruined towers on rock spires.
+    const banners = strip(48); themed.fortress.push(banners)
+    every(48, z => { for (const s of [-1, 1]) placeProp(banners, 'Banner', [s * 6.75, 7.1, z + .62], 0, [1, 1, 1], { shadow: false }) })
+    const towers = strip(90); themed.fortress.push(towers)
+    every(45, z => { const s = Math.round(z / 45) % 2 ? 1 : -1, x = s * (30 + Math.abs(Math.sin(z)) * 8)
+      placeProp(towers, 'SpireB', [x, -41, z], z, [5, 5.2, 5], { shadow: false }); placeProp(towers, 'Tower', [x, -.5, z], z, [1.2, 1.2, 1.2], { shadow: false }) })
+    // Iron Works: copper pipes along the edges, big turning gears, smokestacks in the haze.
+    const pipes = strip(8); themed.factory.push(pipes)
+    every(8, z => { for (const s of [-1, 1]) placeProp(pipes, 'Pipe', [s * 6.55, -.75, z], Math.PI / 2, [1, 1, 1], { shadow: false }) })
+    const gearStrip = strip(24); themed.factory.push(gearStrip)
+    every(24, z => { for (const s of [-1, 1]) {
+      const holder = new THREE.Group(); holder.position.set(s * 7.4, .2, z + (s > 0 ? 9 : 0)); holder.rotation.y = Math.PI / 2
+      const spinner = props.make('Gear', { shadow: false }); spinner.scale.setScalar(1.15); holder.add(spinner); gearStrip.add(holder); gears.push({ spinner, dir: s })
+    } })
+    const stacks = new THREE.Group(); scene.add(stacks); themed.factory.push(stacks)
+    for (const [x, z] of [[-48, -60], [56, -90], [-70, -130], [40, -150], [80, -40]]) {
+      placeProp(stacks, 'Smokestack', [x, -34, z], 0, [2.2, 2.4, 2.2], { shadow: false, receive: false }); stackTops.push(new THREE.Vector3(x, -34 + 18 * 2.4, z))
+    }
+    for (const group of [...themed.fortress, ...themed.factory]) { flush(group); group.visible = false }
+  }
   if (props) for (const group of [curbs, under, torches, arches, near, far]) flush(group)
 
   // Embers rising from below.
@@ -224,8 +247,12 @@ export function createArena(scene, { quality = 'medium', props = null } = {}) {
   return {
     textures: { brickMap, brickBump, glow: glowTex },
     setLanes,
+    env: 'lava',
+    stackTops,
     setEnv(id) {
       const env = ENVS[id] || ENVS.lava
+      this.env = ENVS[id] ? id : 'lava'
+      for (const [name, groups] of Object.entries(themed)) for (const group of groups) group.visible = name === this.env
       skyMat.uniforms.top.value.set(env.sky[0]); skyMat.uniforms.bottom.value.set(env.sky[1])
       scene.fog.color.set(env.fog)
       lavaMat.emissive.set(env.lava)
@@ -237,6 +264,7 @@ export function createArena(scene, { quality = 'medium', props = null } = {}) {
       time += dt; scroll += speed * dt
       floorMap.offset.y = floorBump.offset.y = scroll / 4.2
       for (const { group, period } of strips) group.position.z = scroll % period
+      for (const { spinner, dir } of gears) spinner.rotation.z += dt * (.25 + speed * .12) * dir
       lavaTex.offset.set(time * .004, time * .01 - scroll * .0006)
       lavaMat.emissiveIntensity = 1.5 + Math.sin(time * .8) * .25
       for (const { flame, seed } of flames) flame.scale.setScalar(1 + Math.sin(time * 13 + seed) * .12 + Math.sin(time * 7.3 + seed * 2) * .08)

@@ -50,6 +50,36 @@ piece you get right.
 The server replays the pieces you picked to award the build bonus (`scorePieces`). The run is skipped in
 Endless.
 
+## Online races
+
+**Race a friend** pits two students against each other on the same level and difficulty.
+
+- **Lobby:** the host creates a race and gets a 5-letter code. The friend joins with it, and the host starts.
+- **Server** (`backend/rush-rooms.mjs`, attached to the realtime Socket.IO server): it matches the two players,
+  starts both at once with a shared seed, and relays live progress. It never decides scores.
+- **Fair layouts:** the shuffle for each wall and piece comes from the seed, the step and the try
+  (`seededRandom` in `race.js`). Both players see the same layout on their first try.
+- **During the race** you see your friend as a see-through ghost runner in their lane, ahead or behind by how
+  far they've got, plus live progress bars.
+- **Winner:** finishing the level beats running out of lives, then the higher score wins. Each player's own
+  score still goes through `PUT /api/git-rush/run`.
+- **One server only:** rooms live in the server's memory. Running several backend instances would need the
+  rooms stored in Redis.
+
+## Worlds and feel
+
+- **Worlds:**
+  - **Lava Dungeon** (levels 1–3): the base arena.
+  - **Stone Fortress** (levels 4–5): war banners on the arches and ruined towers on rock spires.
+  - **Iron Works** (levels 6–8): copper pipes, turning gears, smokestacks with smoke, and steam.
+- **Feel:**
+  - A cinematic intro: letterbox bars, a title card, and the camera swings round behind the runner.
+  - A slow-motion beat when you run through a door.
+  - Combo and streak callouts.
+  - Phones vibrate on hits and pickups.
+  - Fireworks and a hero camera when you finish a level.
+  - A first-time controls hint.
+
 ## Modes
 
 | Mode | What changes |
@@ -73,7 +103,8 @@ All assets are original, made for this project, and nothing is licensed from any
     Celebrate and Defeat. It has a short-hair and a long-hair variant, and an iron shackle on the left ankle.
   - `props.glb`: the gate section (one per lane), the wall end, the portcullis door, the bronze sign frame,
     the big arch, the brazier, the wall torch, three curb stones, three rock spires, a boulder, the rock that
-    hangs under the bridge, and a chain link. Each stone block has baked ambient occlusion and its own tint in
+    hangs under the bridge, a chain link, and the world props: banner, ruined tower, gear, pipe and
+    smokestack. Each stone block has baked ambient occlusion and its own tint in
     the vertex colours.
 - **If the models fail to load**, the game falls back to the shapes built in code (`human.js`, plus the
   procedural parts of `arena.js` and `wall.js`).
