@@ -52,6 +52,8 @@ export async function deleteAccount(db, student) {
     await run("UPDATE posts SET deleted_at=COALESCE(deleted_at, now()), body='', attachment='' WHERE author=?", student)
     await run("UPDATE messages SET deleted_at=COALESCE(deleted_at, now()), body='', attachment=NULL, attachment_kind=NULL WHERE sender=?", student)
     await run('DELETE FROM images WHERE owner=?', student)
+    // Other students' connection notifications about this account would point at a "Deleted student".
+    await run("DELETE FROM notifications WHERE subject=? AND kind LIKE 'connection_%'", student)
     await run(`UPDATE profiles SET name='Deleted student', college='', branch='', year='', details='{}' WHERE id=?`, student)
     await run('DELETE FROM account_sessions WHERE account=?', student)
     await run('DELETE FROM email_codes WHERE account=?', student)

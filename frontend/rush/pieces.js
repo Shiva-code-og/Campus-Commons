@@ -4,7 +4,7 @@
 import * as THREE from 'three'
 import { laneX } from './wall.js'
 
-function tabletTexture({ text, icon, label }) {
+function tabletTexture({ text, icon, label, key }) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 256
   const g = c.getContext('2d')
   const glass = g.createLinearGradient(0, 0, 0, 256)
@@ -15,11 +15,12 @@ function tabletTexture({ text, icon, label }) {
   g.textAlign = 'center'; g.textBaseline = 'middle'
   g.font = '62px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'
   g.fillText(icon, 66, 66)
+  if (key) { g.fillStyle = '#ffc56e'; g.beginPath(); g.arc(452, 58, 30, 0, Math.PI * 2); g.fill(); g.fillStyle = '#2a1406'; g.font = '800 36px Inter, sans-serif'; g.fillText(key, 452, 60) }
   g.fillStyle = '#ffcf8a'; g.font = '700 26px Inter, system-ui, sans-serif'
   g.fillText(label.toUpperCase(), 256, 212)
-  let size = 92
+  let size = 104
   const fit = () => { g.font = `800 ${size}px "JetBrains Mono","Cascadia Mono",Consolas,monospace`; return g.measureText(text).width < 440 }
-  while (size > 26 && !fit()) size -= 3
+  while (size > 30 && !fit()) size -= 3
   g.fillStyle = 'rgba(0,0,0,.5)'; g.fillText(text, 259, 126)
   g.fillStyle = '#fff4e0'; g.fillText(text, 256, 122)
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8
@@ -28,7 +29,7 @@ function tabletTexture({ text, icon, label }) {
 
 let shared = null
 const sharedParts = glowTex => shared ||= {
-  sign: new THREE.PlaneGeometry(2.15, 1.075),
+  sign: new THREE.PlaneGeometry(2.35, 1.175),
   crystal: new THREE.OctahedronGeometry(.3, 0).scale(1, 1.5, 1),
   crystalMat: new THREE.MeshStandardMaterial({ color: '#ffd38a', emissive: '#ff9a30', emissiveIntensity: 1.6, metalness: .3, roughness: .15 }),
   ring: new THREE.RingGeometry(.55, .7, 32).rotateX(-Math.PI / 2),
@@ -42,7 +43,7 @@ export function createPieceRow(scene, pieces, glowTex) {
   const group = new THREE.Group()
   const items = pieces.map((piece, i) => {
     const holder = new THREE.Group(); holder.position.x = laneX(i, pieces.length)
-    const texture = tabletTexture(piece)
+    const texture = tabletTexture({ ...piece, key: String(i + 1) })
     const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
     const sign = new THREE.Mesh(s.sign, material); sign.position.y = 1.55
     const crystal = new THREE.Mesh(s.crystal, s.crystalMat); crystal.position.y = .5; crystal.castShadow = false
@@ -63,6 +64,8 @@ export function createPieceRow(scene, pieces, glowTex) {
     collect(i) { items[i].state = 'collected'; items[i].t = 0 },
     shatter(i) { items[i].state = 'shattered'; items[i].t = 0; items[i].material.color.set('#ff5a4e') },
     reveal(i) { items[i].material.color.set('#8dffb4') },
+    // The tablet in the runner's lane glows brighter, so it's clear which one you will run through.
+    highlight(lane) { items.forEach((item, i) => { if (item.state === 'idle') { item.target = i === lane ? 1.12 : .94; item.material.color.set(i === lane ? '#ffffff' : '#b8a898') } }) },
     update(dt) {
       time += dt
       group.position.y += (0 - group.position.y) * Math.min(1, dt * 14)
@@ -70,6 +73,7 @@ export function createPieceRow(scene, pieces, glowTex) {
         item.t += dt
         item.crystal.rotation.y += dt * (item.state === 'collected' ? 14 : 2.2)
         item.sign.position.y = 1.55 + Math.sin(time * 3 + item.seed) * .05
+        if (item.state === 'idle' && item.target) item.holder.scale.setScalar(item.holder.scale.x + (item.target - item.holder.scale.x) * Math.min(1, dt * 12))
         if (item.state === 'collected') {
           const k = Math.min(1, item.t / .3)
           item.holder.scale.setScalar(1 + k * .5); item.holder.position.y = k * 1.2; item.material.opacity = 1 - k

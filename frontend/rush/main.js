@@ -67,7 +67,7 @@ export async function startRush({ root, api, notify, session }) {
       <div class="gr-build" id="gr-build" hidden aria-live="polite"></div>
       <div class="gr-race" id="gr-race" hidden></div>
       <div class="gr-callout" id="gr-callout" aria-hidden="true"></div>
-      <div class="gr-hint" id="gr-hint" hidden>${touch ? 'Swipe or tap ◀ ▶ to change lane' : '<kbd>A</kbd> <kbd>D</kbd> or <kbd>◀</kbd> <kbd>▶</kbd> to change lane'}</div>
+      <div class="gr-hint" id="gr-hint" hidden>${touch ? 'Swipe, tap a lane, or use ◀ ▶' : '<kbd>A</kbd> <kbd>D</kbd> / <kbd>◀</kbd> <kbd>▶</kbd> change lane · <kbd>1</kbd>–<kbd>4</kbd> jump to a lane'}</div>
       <div class="gr-repo" id="gr-repo"><canvas id="gr-repo-canvas"></canvas><footer id="gr-config"></footer></div>
       <ol class="gr-lanes" id="gr-lanes" aria-label="Passages, left to right"></ol>
       <div class="gr-touch" id="gr-touch"${touch ? '' : ' hidden'}><button type="button" id="gr-left" aria-label="Move left">◀</button><button type="button" id="gr-right" aria-label="Move right">▶</button></div>
@@ -154,6 +154,19 @@ export async function startRush({ root, api, notify, session }) {
     chain = count === 2 ? createChain(scene, { links: 58, length: .16, ...link }) : createChain(scene, { links: 20, length: .16, ...link })
   }
   setPlayers(1)
+  // A soft glowing strip on the floor ahead of the runner: the lane you are heading down.
+  const laneGlowTex = (() => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 256
+    const g = c.getContext('2d'), v = g.createLinearGradient(0, 256, 0, 0)
+    v.addColorStop(0, 'rgba(255,190,90,.75)'); v.addColorStop(1, 'rgba(255,190,90,0)')
+    g.fillStyle = v; g.fillRect(0, 0, 64, 256)
+    const h = g.createLinearGradient(0, 0, 64, 0); h.addColorStop(0, 'rgba(0,0,0,1)'); h.addColorStop(.12, 'rgba(0,0,0,0)'); h.addColorStop(.88, 'rgba(0,0,0,0)'); h.addColorStop(1, 'rgba(0,0,0,1)')
+    g.globalCompositeOperation = 'destination-out'; g.fillStyle = h; g.fillRect(0, 0, 64, 256)
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t
+  })()
+  const laneGlow = new THREE.Mesh(new THREE.PlaneGeometry(LANE * .92, 26).rotateX(-Math.PI / 2).translate(0, .02, -12.5),
+    new THREE.MeshBasicMaterial({ map: laneGlowTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }))
+  scene.add(laneGlow)
 
   // ---------------------------------------------------------------------------------------------------------
   // Game state.
@@ -170,7 +183,7 @@ export async function startRush({ root, api, notify, session }) {
   const wallSpeed = () => {
     const c = MODES[game.runMode]
     if (game.runMode === 'training') return game.wallState === 'approach' && game.trainingGo ? 9 : 10
-    const time = c.ramp ? Math.max(5.2, c.wallTime - game.wallsCleared * .14) : c.wallTime
+    const time = c.ramp ? Math.max(7, c.wallTime - game.wallsCleared * .1) : c.wallTime
     return SPAWN / time
   }
   const lockDistance = () => Math.max(2.6, wallSpeed() * .55)
@@ -219,7 +232,7 @@ export async function startRush({ root, api, notify, session }) {
     const options = building ? game.row.options : game.wall?.options || []
     const pieceIcon = building ? game.build.words[game.build.at]?.icon : null
     $('gr-lanes').innerHTML = options.map((line, i) => `<li data-lane="${i}" class="${players.some(p => p.lane === i) ? 'here' : ''}">
-      <span aria-hidden="true">${pieceIcon || iconOf(line)}</span><code>${esc(line)}</code>${players.length === 2 ? players.map((p, n) => p.lane === i ? `<b class="p${n + 1}">P${n + 1}</b>` : '').join('') : ''}</li>`).join('')
+      <kbd aria-hidden="true">${i + 1}</kbd><span aria-hidden="true">${pieceIcon || iconOf(line)}</span><code>${esc(line)}</code>${players.length === 2 ? players.map((p, n) => p.lane === i ? `<b class="p${n + 1}">P${n + 1}</b>` : '').join('') : ''}</li>`).join('')
     $('gr-lanes').style.setProperty('--lanes', options.length || 3)
   }
   let popTimer = null
@@ -265,7 +278,7 @@ export async function startRush({ root, api, notify, session }) {
     const byEnv = Object.keys(ENVS).map(env => [env, LEVELS.filter(level => level.env === env)])
     showScreen(`<div class="gr-home">
       <header class="gr-brand"><small>Campus Commons · Learn Git</small><h1>Git Rush</h1><p>Learn a Git workflow, then survive the walls. Run through the passage with the right next command, before the wall reaches you.</p>
-        <ul class="gr-how"><li><kbd>A</kbd><kbd>D</kbd> or <kbd>◀</kbd><kbd>▶</kbd><span>change lane${touch ? ' (or tap a lane)' : ''}</span></li><li><b>3</b><span>lives a level</span></li><li><kbd>Esc</kbd><span>pause and review</span></li></ul></header>
+        <ul class="gr-how"><li><kbd>A</kbd><kbd>D</kbd> or <kbd>◀</kbd><kbd>▶</kbd><span>change lane${touch ? ' (or tap a lane)' : ', or <kbd>1</kbd>–<kbd>4</kbd> to jump to one'}</span></li><li><b>3</b><span>lives a level</span></li><li><kbd>Esc</kbd><span>pause and review</span></li></ul></header>
       <div class="gr-climb">${byEnv.map(([env, levels]) => `<section class="gr-env gr-env-${env}"><h2>${esc(ENVS[env].name)}</h2>
         ${levels.map(level => {
           const index = LEVELS.indexOf(level), mine = progress.levels?.[level.id], open = unlocked(index)
@@ -446,7 +459,8 @@ export async function startRush({ root, api, notify, session }) {
   // Build run: before the walls, every command of the level is assembled word by word. Rows of tablets rush
   // at the runner; run through the next word. It speeds up with every piece you get right.
   // ---------------------------------------------------------------------------------------------------------
-  const BUILD = { training: { speed: 8, read: 3.2 }, easy: { speed: 15, read: 1.5 }, medium: { speed: 18, read: 1.3 }, hard: { speed: 21, read: 1.15 } }
+  // Speeds in metres a second and seconds to read each row. Fast enough to be exciting, slow enough to read.
+  const BUILD = { training: { speed: 6, read: 3.6 }, easy: { speed: 9, read: 2.6 }, medium: { speed: 11, read: 2.2 }, hard: { speed: 13, read: 1.9 } }
   function clearRows() { for (const row of game.rows) row.dispose(); game.rows = []; game.row = null }
   function startBuild() {
     const level = game.run.level
@@ -482,7 +496,7 @@ export async function startRush({ root, api, notify, session }) {
       effects.sparks(row.position(row.correct), '#ffd27a', 34)
       b.streak++; b.at++
       if (points) b.bonus += Math.round(points / 10) + Math.min(b.streak, 10) * 2
-      b.speed = Math.min(BUILD[game.runMode].speed + 7, b.speed + .3)
+      b.speed = Math.min(BUILD[game.runMode].speed + 3, b.speed + .12)
       sound.pick(b.streak)
       if (piece.last) {
         const step = game.run.level.steps[piece.step]
@@ -854,7 +868,8 @@ export async function startRush({ root, api, notify, session }) {
     const key = event.key, one = players.length === 1
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', ' '].includes(key) && root.isConnected && game.state !== 'menu') event.preventDefault()
     if (game.state === 'play') {
-      if (key === 'a' || key === 'A') moveLane(players[0], -1)
+      if (/^[1-4]$/.test(key) && players.length === 1 && Number(key) <= game.lanes) setLane(players[0], Number(key) - 1)
+      else if (key === 'a' || key === 'A') moveLane(players[0], -1)
       else if (key === 'd' || key === 'D') moveLane(players[0], 1)
       else if (key === 'ArrowLeft') moveLane(one ? players[0] : players[1], -1)
       else if (key === 'ArrowRight') moveLane(one ? players[0] : players[1], 1)
@@ -972,6 +987,15 @@ export async function startRush({ root, api, notify, session }) {
     }
 
     if (game.race) raceFrame(dt, realDt)
+    // Show which lane you're in: a strip on the floor, and the matching tablet or plate lights up.
+    const me = players[0]
+    if (me) {
+      const showGlow = game.state === 'play' && !game.locked
+      laneGlow.material.opacity += ((showGlow ? .55 : 0) - laneGlow.material.opacity) * Math.min(1, realDt * 8)
+      laneGlow.position.x += (laneX(me.lane, game.lanes) - laneGlow.position.x) * Math.min(1, realDt * 16)
+      if (game.row?.active) game.row.highlight(me.lane)
+      if (game.wall && game.wallState === 'approach') game.wall.highlight(me.lane)
+    }
     if (game.fireworks > 0) {
       game.fireworks -= realDt
       if (Math.random() < realDt * 5) {
@@ -1045,6 +1069,7 @@ export async function startRush({ root, api, notify, session }) {
     clearWall(); chain?.dispose()
     for (const p of players) p.human.dispose()
     effects.dispose()
+    laneGlow.geometry.dispose(); laneGlow.material.dispose(); laneGlowTex.dispose()
     arena.dispose()
     envMap.dispose(); pmrem.dispose()
     composer?.dispose?.()

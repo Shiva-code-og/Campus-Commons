@@ -190,8 +190,15 @@ export async function collaboration(context) {
       connection_request: 'Connection request from',
       connection_accepted: 'Connection accepted by',
     }
+    // Opening Updates counts as reading them: the badge clears at once, and this visit still marks what is new.
+    let quietUntil = 0
+    const clearBadges = () => { for (const badge of document.querySelectorAll('#notifications-count, [data-count="notifications"]')) { badge.hidden = true; badge.textContent = '' } }
     async function refreshUpdates() {
       const [{ notifications, unread }, { connections }, { invitations }] = await Promise.all([api('notifications'), api('connections'), api('invitations')])
+      if (unread && notifications.length) {
+        quietUntil = Date.now() + 4000
+        api('notifications', 'PUT', { through: notifications[0].id }).then(clearBadges).catch(() => {})
+      } else clearBadges()
       const pendingFrom = new Set(connections.filter(item => item.status === 'pending' && item.sender !== me).map(item => item.id))
       const invitedTo = new Set(invitations.map(item => item.id))
       const quickActions = item => item.kind === 'connection_request' && pendingFrom.has(item.subject)
@@ -200,8 +207,7 @@ export async function collaboration(context) {
         ? `<button class="primary" data-quick="team" data-target="${safe(item.subject)}" data-answer="accepted">Join</button><button data-quick="team" data-target="${safe(item.subject)}" data-answer="declined">Decline</button>`
         : ''
       show(`${title('Updates', 'Team and connection activity.')}<div id="push-card"></div><section class="panel stack">
-        <div class="actions"><button id="notification-settings" type="button">Delivery preferences</button>
-        ${unread ? '<button id="mark-updates" type="button">Mark all as read</button>' : ''}</div>
+        <div class="actions"><button id="notification-settings" type="button">Delivery preferences</button></div>
         ${notifications.map(item => `<article class="heading">
           <div><h2>${safe(descriptions[item.kind])} ${safe(item.label || 'a workspace')}</h2>
           <p class="muted">${safe(ago(item.created))}${item.seen ? '' : ' · <b class="unread-dot">New</b>'}</p></div>
@@ -236,15 +242,11 @@ export async function collaboration(context) {
           })
         } catch (error) { notify(error.message) }
       })
-      app.querySelector('#mark-updates')?.addEventListener('click', async () => {
-        try { await api('notifications', 'PUT', { through: notifications[0].id }); await refreshUpdates() }
-        catch (error) { notify(error.message) }
-      })
     }
     await refreshUpdates()
     const socket = await realtime
     socket?.on('workspace-update', type => {
-      if (type === 'notifications' || type === 'notification-digest') refreshUpdates().catch(error => notify(error.message))
+      if ((type === 'notifications' || type === 'notification-digest') && Date.now() > quietUntil) refreshUpdates().catch(error => notify(error.message))
     })
     return
   }

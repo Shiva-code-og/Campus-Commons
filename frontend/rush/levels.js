@@ -45,10 +45,10 @@ export const iconOf = line => ICONS[subOf(line)] || '❔'
 
 export const MODES = {
   training: { label: 'Training', blurb: 'Walls wait for you. No lives lost. Explanations stay on screen.', choices: 3, wallTime: 0, lives: Infinity, task: true, points: 0 },
-  easy: { label: 'Easy', blurb: 'Slow walls, three passages, the task is shown.', choices: 3, wallTime: 12, lives: 3, task: true, points: 100 },
-  medium: { label: 'Medium', blurb: 'Faster walls and four passages.', choices: 4, wallTime: 9, lives: 3, task: true, points: 150 },
-  hard: { label: 'Hard', blurb: 'Look-alike commands, no task text: read the repository and decide.', choices: 4, wallTime: 8, lives: 3, task: false, tricky: true, points: 200 },
-  endless: { label: 'Endless', blurb: 'Every level back to back, faster and faster. How far can you get?', choices: 4, wallTime: 10, lives: 3, task: true, points: 150, ramp: true },
+  easy: { label: 'Easy', blurb: 'Slow walls, three passages, the task is shown.', choices: 3, wallTime: 15, lives: 3, task: true, points: 100 },
+  medium: { label: 'Medium', blurb: 'Faster walls and four passages.', choices: 4, wallTime: 12, lives: 3, task: true, points: 150 },
+  hard: { label: 'Hard', blurb: 'Look-alike commands, no task text: read the repository and decide.', choices: 4, wallTime: 10, lives: 3, task: false, tricky: true, points: 200 },
+  endless: { label: 'Endless', blurb: 'Every level back to back, faster and faster. How far can you get?', choices: 4, wallTime: 13, lives: 3, task: true, points: 150, ramp: true },
 }
 
 // Starting repositories.

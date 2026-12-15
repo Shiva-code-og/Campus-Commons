@@ -45,10 +45,11 @@ export function createWall(scene, options, textures, { lock = 4 } = {}) {
   const count = options.length, xs = options.map((_, i) => laneX(i, count))
   const props = textures.props
   let doors
+  const plates = []
   const sign = (x, i, y, z, w, h) => {
-    const texture = signTexture(iconOf(options[i]), options[i])
-    const material = new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: .38, roughness: .7 })
-    signs.push(texture, material)
+    const texture = signTexture(iconOf(options[i]), options[i], { key: String(i + 1) })
+    const material = new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: .45, roughness: .7 })
+    signs.push(texture, material); plates[i] = material
     add(new THREE.PlaneGeometry(w, h), material, x, y, z, false)
   }
   if (props) {
@@ -111,6 +112,8 @@ export function createWall(scene, options, textures, { lock = 4 } = {}) {
     sink() { sink = .001 },
     get sunk() { return sink >= 1 },
     hideLine() { line.visible = false },
+    // The plate over the runner's lane glows brighter (it shows where you are, not what is right).
+    highlight(lane) { plates.forEach((m, i) => { if (m) m.emissiveIntensity = i === lane ? .95 : .4 }) },
     update(dt) {
       time += dt
       for (const i of opening) doors[i].position.y = Math.min(props ? GATE_H + .1 : GATE_H * 1.5 + .05, doors[i].position.y + dt * 9)

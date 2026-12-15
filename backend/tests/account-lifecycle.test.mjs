@@ -75,6 +75,10 @@ test('students can export their data and delete their account; shared spaces kee
     assert.ok(account.deleted_at)
     assert.equal(await accounts(DB).activeSession('f'.repeat(64)), null)
 
+    // Nobody is pointed at a "Deleted student": no stale connection notifications, not listed in discovery.
+    assert.ok(!(await json('notifications', 'b')).notifications.some(item => item.kind.startsWith('connection') && item.subject === 'a'))
+    assert.ok(!(await json('people', 'b')).people.some(person => person.id === 'a'), 'deleted accounts are not discoverable')
+
     // Dev's world still works: his post, the shared team, its task, his messages.
     assert.ok((await json('posts', 'b')).posts.some(post => post.body === 'Dev post'))
     const view = await json(`teams/${team.id}`, 'b')

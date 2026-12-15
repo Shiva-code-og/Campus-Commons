@@ -122,7 +122,7 @@ export function glow(size = 64) {
 
 // The plate above a passage: symbol and full command. Every passage uses the same style, so the look gives
 // nothing away. Long commands wrap onto two lines and shrink to fit.
-export function signTexture(icon, command, { width = 1024, height = 620 } = {}) {
+export function signTexture(icon, command, { width = 1024, height = 620, key = '' } = {}) {
   const c = document.createElement('canvas'); c.width = width; c.height = height
   const g = c.getContext('2d')
   const r = 34
@@ -136,6 +136,10 @@ export function signTexture(icon, command, { width = 1024, height = 620 } = {}) 
   g.beginPath(); g.roundRect(22, 22, width - 44, height - 44, r - 10); g.stroke()
   for (const [x, y] of [[48, 48], [width - 48, 48], [48, height - 48], [width - 48, height - 48]]) {
     g.fillStyle = '#d9a95e'; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill()
+  }
+  if (key) {
+    g.fillStyle = '#d9a95e'; g.beginPath(); g.arc(width - 92, 92, 44, 0, Math.PI * 2); g.fill()
+    g.fillStyle = '#2a1406'; g.font = '800 56px Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(key, width - 92, 95)
   }
   g.textBaseline = 'middle'
   g.font = '170px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'

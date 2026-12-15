@@ -289,7 +289,8 @@ export async function api(request, db, env = {}, context) {
         if (action) throw new RequestError(404, 'This page is unavailable.')
         return json({ student })
       }
-      const where = ['id <> ?']
+      // Deleted and suspended accounts never appear in discovery.
+      const where = ['id <> ?', 'NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id=profiles.id AND (a.deleted_at IS NOT NULL OR a.suspended_at IS NOT NULL))']
       const args = [user]
       const escape = text => `%${text.replace(/[!%_]/g, '!$&')}%`
       const filters = [
