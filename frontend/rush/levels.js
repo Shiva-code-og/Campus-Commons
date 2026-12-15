@@ -209,8 +209,8 @@ export const LEVELS = [
   },
 ]
 export const ENVS = {
-  lava: { name: 'Lava Dungeon', sky: ['#4a2a2a', '#c4603a'], fog: '#7a3a28', lava: '#ff5a1a', light: '#ffb070' },
-  fortress: { name: 'Stone Fortress', sky: ['#2f3c4e', '#b9775a'], fog: '#6e5a52', lava: '#ff7a2a', light: '#ffd0a0' },
+  lava: { name: 'Lava Dungeon', sky: ['#33304a', '#c8683a'], fog: '#6a4236', lava: '#ff5a1a', light: '#ffc08a' },
+  fortress: { name: 'Stone Fortress', sky: ['#2a3a52', '#b97a5c'], fog: '#5e5856', lava: '#ff7a2a', light: '#ffd8b0' },
   factory: { name: 'Iron Works', sky: ['#24323a', '#9a6a4e'], fog: '#4c4a48', lava: '#ff8a3a', light: '#ffe0b0' },
 }
 

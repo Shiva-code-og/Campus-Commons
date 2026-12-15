@@ -9,15 +9,32 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { gitQuest } from '../git-lab-client.js'
 import { createGitView, areasOf } from '../git-view.js'
 import { LEVELS, MODES, ENVS, DOES, createRun, judge, optionsFor, iconOf, subOf, starsFor } from './levels.js'
 import { createArena, LANE } from './arena.js'
 import { createWall, laneX } from './wall.js'
 import { createHuman, OUTFITS } from './human.js'
+import { createRunner } from './runner.js'
+import { loadAssets } from './assets.js'
+import { createEffects } from './effects.js'
 import { createChain } from './chain.js'
 import { createSound } from './sound.js'
-import { ironDoor } from './textures.js'
+import { ironDoor, skyMaterial } from './textures.js'
+
+// Final look: a gentle vignette, a touch more contrast and warmth (applied after tone mapping).
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, strength: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float strength; varying vec2 vUv;
+    void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 col = c.rgb;
+      float l = dot(col, vec3(.299, .587, .114)); col = mix(vec3(l), col, 1.08);
+      col = (col - .5) * 1.06 + .5; col *= vec3(1.03, 1.0, .96);
+      vec2 d = vUv - .5; float v = smoothstep(.85, .25, length(d * vec2(1.1, 1.0)));
+      col *= mix(1.0, .55 + .45 * v, strength);
+      gl_FragColor = vec4(clamp(col, 0., 1.), c.a); }`,
+}
 
 const { Git } = gitQuest
 const SPAWN = 46
@@ -29,6 +46,11 @@ const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5
 
 export async function startRush({ root, api, notify }) {
   const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches
+  // Models made in Blender. If they fail to load, the game still runs with the code-built versions.
+  const loadingLabel = root.querySelector('.gr-loading span')
+  let assets = null
+  try { assets = await loadAssets(f => { if (loadingLabel) loadingLabel.textContent = `Loading the arena… ${Math.round(f * 100)}%` }) }
+  catch (error) { console.warn('Git Rush models did not load; using simple shapes.', error) }
   root.innerHTML = `<div class="gr" id="gr" tabindex="-1">
     <canvas class="gr-canvas" id="gr-canvas"></canvas>
     <div class="gr-hud" id="gr-hud" hidden>
@@ -67,24 +89,39 @@ export async function startRush({ root, api, notify }) {
   renderer.setPixelRatio(pixelRatio)
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(58, 1, .1, 900)
-  const arena = createArena(scene, { quality: preset })
+  const arena = createArena(scene, { quality: preset, props: assets?.props })
   const doorTex = ironDoor(256)
-  const textures = { ...arena.textures, door: { color: new THREE.CanvasTexture(doorTex.color), bump: new THREE.CanvasTexture(doorTex.bump) } }
+  const textures = { ...arena.textures, props: assets?.props, door: { color: new THREE.CanvasTexture(doorTex.color), bump: new THREE.CanvasTexture(doorTex.bump) } }
   textures.door.color.colorSpace = THREE.SRGBColorSpace
-  let composer = null
+  const effects = createEffects(scene, { glowTex: arena.textures.glow, quality: preset })
+  // Image-based lighting: a small warm sky with a glowing lava floor, prefiltered once, so metal and stone pick
+  // up soft reflections and bounce light.
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const envScene = new THREE.Scene()
+  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12), skyMaterial('#5a3a32', '#d07040')))
+  const envLava = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshBasicMaterial({ color: '#ff5a10' }))
+  envLava.rotation.x = -Math.PI / 2; envLava.position.y = -20; envScene.add(envLava)
+  const envMap = pmrem.fromScene(envScene, .04).texture
+  scene.environment = envMap
+  scene.environmentIntensity = .55
+  envScene.traverse(o => { o.geometry?.dispose(); o.material?.dispose() })
+  let composer = null, grade = null
   if (preset !== 'low') {
     composer = new EffectComposer(renderer)
     composer.addPass(new RenderPass(scene, camera))
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), .5, .55, .8))
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), preset === 'high' ? .6 : .5, .6, .78))
     composer.addPass(new OutputPass())
+    grade = new ShaderPass(GradeShader)
+    composer.addPass(grade)
   }
+  let baseFov = 56
   const resize = () => {
     const w = shell.clientWidth, h = shell.clientHeight
     if (!w || !h) return
     renderer.setSize(w, h, false)
     composer?.setSize(w, h)
     camera.aspect = w / h
-    camera.fov = w / h < 1 ? 78 : w / h < 1.4 ? 66 : 56
+    baseFov = camera.fov = w / h < 1 ? 78 : w / h < 1.4 ? 66 : 56
     camera.updateProjectionMatrix()
     sizeRepo()
   }
@@ -101,12 +138,13 @@ export async function startRush({ root, api, notify }) {
     players.length = 0
     chain?.dispose()
     for (let i = 0; i < count; i++) {
-      const human = createHuman(OUTFITS[i])
+      const human = assets ? createRunner(assets.runner, OUTFITS[i]) : createHuman(OUTFITS[i])
       human.root.rotation.y = Math.PI
       scene.add(human.root)
       players.push({ human, lane: 0, x: 0, z: count === 1 ? 0 : i === 0 ? -.4 : .8 })
     }
-    chain = count === 2 ? createChain(scene, { links: 58, length: .16 }) : createChain(scene, { links: 20, length: .16 })
+    const link = assets ? { linkGeometry: assets.props.geometryOf('ChainLink'), linkMaterial: assets.props.materials.IronP } : {}
+    chain = count === 2 ? createChain(scene, { links: 58, length: .16, ...link }) : createChain(scene, { links: 20, length: .16, ...link })
   }
   setPlayers(1)
 
@@ -397,6 +435,7 @@ export async function startRush({ root, api, notify }) {
     game.lastWrong = wrongPlayer >= 0 ? { step, line, why: result.why, player: wrongPlayer, out: result.out } : null
     if (wrongPlayer < 0) {
       wall.open(right)
+      effects.sparks(wall.doorPosition(right).setY(2.6), '#ffc070', 60)
       game.wallState = 'passing'
       game.wallsCleared++
       sound.door(); sound.right()
@@ -422,6 +461,7 @@ export async function startRush({ root, api, notify }) {
     game.wallState = 'stopped'
     game.wall.shake()
     game.shake = .5
+    players.forEach(p => { effects.dust(new THREE.Vector3(p.x, .6, p.z - .6), 34); effects.sparks(new THREE.Vector3(p.x, 1.2, p.z - .7), '#ff8a50', 18) })
     sound.wrong()
     players.forEach(p => p.human.set('stumble'))
     setTimeout(() => { if (game.state === 'play' && game.wallState === 'stopped') wrongCard() }, 1100)
@@ -604,6 +644,7 @@ export async function startRush({ root, api, notify }) {
     }
     game.floor += (floor - game.floor) * (1 - Math.exp(-dt * 4))
     arena.update(dt, game.floor)
+    effects.update(dt, game.floor)
 
     // Runners.
     players.forEach(p => {
@@ -616,7 +657,7 @@ export async function startRush({ root, api, notify }) {
       if (playing && h.state() === 'run' && game.floor < .3 && game.wallState !== 'blocked') h.set('idle')
       if (h.state() === 'stumble' && game.state !== 'play') h.set('idle')
       const stepped = h.update(dt, { speed: game.floor, lean: (p.x - before) / Math.max(dt, 1e-3) / 12 })
-      if (stepped && playing) sound.step()
+      if (stepped && playing) { sound.step(); effects.puff(new THREE.Vector3(p.x, .05, p.z + .1)) }
     })
     if (chain) {
       players[0].human.shackle.getWorldPosition(shackleA)
@@ -639,7 +680,10 @@ export async function startRush({ root, api, notify }) {
       camTarget.set(cx + Math.sin(orbit) * r, 2.2 + Math.sin(orbit * .7) * .4, Math.cos(orbit) * r - 1)
       look.set(cx, 1.15, 0)
     }
+    if (playing) camTarget.y += Math.sin(now / 1000 * 9.5) * .03 * Math.min(1, game.floor / 4)
     camera.position.lerp(camTarget, 1 - Math.exp(-dt * 4))
+    const fovTarget = baseFov + (playing ? Math.min(4, game.floor * .6) : 0)
+    if (Math.abs(camera.fov - fovTarget) > .05) { camera.fov += (fovTarget - camera.fov) * (1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix() }
     if (game.shake > 0) { game.shake -= dt; camera.position.x += (Math.random() - .5) * game.shake * .5; camera.position.y += (Math.random() - .5) * game.shake * .4 }
     camera.lookAt(look)
     arena.follow(cx)
@@ -673,10 +717,12 @@ export async function startRush({ root, api, notify }) {
     sound.close()
     clearWall(); chain?.dispose()
     for (const p of players) p.human.dispose()
+    effects.dispose()
     arena.dispose()
+    envMap.dispose(); pmrem.dispose()
     composer?.dispose?.()
     renderer.dispose()
   }
   addEventListener('pagehide', destroy, { once: true })
-  return { destroy, debug: { game, players, get wall() { return game.wall }, begin, home } }
+  return { destroy, debug: { game, players, renderer, get wall() { return game.wall }, begin, home } }
 }

@@ -9,10 +9,11 @@ const files = [
   ['node_modules/@fontsource-variable/manrope/LICENSE', 'vendor/manrope-license.txt'],
   ['node_modules/socket.io-client/dist/socket.io.esm.min.js', 'vendor/socket.io.js'],
   ['node_modules/three/LICENSE', 'vendor/three-license.txt'],
+  ...['runner.glb', 'props.glb'].map(name => ['rush/assets/' + name, 'rush/assets/' + name]),
 ]
 await mkdir(new URL('./dist/vendor/', import.meta.url), { recursive: true })
 await mkdir(new URL('./dist/icons/', import.meta.url), { recursive: true })
-await mkdir(new URL('./dist/rush/', import.meta.url), { recursive: true })
+await mkdir(new URL('./dist/rush/assets/', import.meta.url), { recursive: true })
 // Git Rush is the only bundled module: three.js add-ons import 'three' by name, which needs a bundler.
 // It is loaded on the Git Rush page only. Its output is part of the service worker hash below.
 const { build } = await import('esbuild')

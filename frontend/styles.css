@@ -1709,3 +1709,4 @@ button .ui-icon svg, .button .ui-icon svg { width: 16px; height: 16px; }
 .gr-repo footer i, .gr-config i { color: #7d8aa3; }
 .gr-repo footer b, .gr-config b { color: #8dffb4; font-weight: 600; }
 .gr-learn-view .gr-config { min-height: 0; padding-bottom: 0; }
+.gr-results .gr-actions { position: sticky; bottom: -22px; margin: 0 -24px -22px; padding: 12px 24px 16px; background: linear-gradient(transparent, #1b120d 30%); }

@@ -181,3 +181,30 @@ export function skyMaterial(top, bottom) {
       c += vec3(1., .45, .15) * pow(1. - abs(vDir.y), 10.) * .35; gl_FragColor = vec4(c, 1.); }`,
   })
 }
+
+// Fine stone grain for the modelled blocks (the blocks themselves come from Blender, so no brick pattern here).
+export function stoneGrain(size = 512) {
+  const n = makeNoise(77)
+  const [base, dark] = [hex('#b9a18a'), hex('#6e5a4a')]
+  return paint(size, (u, v) => {
+    const g = n.fbm(u, v, 8, 5), fine = n.fbm(u + 3, v + 5, 32, 2)
+    const pit = fine > .72 ? .7 : 1, vein = Math.abs(n.fbm(u + 1.3, v + 7.1, 3, 4) - .5) < .01 ? .75 : 1
+    const t = g * .8 + fine * .3
+    const s = pit * vein
+    return [mix(dark[0], base[0], t) * s, mix(dark[1], base[1], t) * s, mix(dark[2], base[2], t) * s, g * .6 + fine * .4 - (pit < 1 ? .3 : 0)]
+  })
+}
+// A soft vertical beam for light shafts.
+export function beam(width = 64, height = 256) {
+  const c = document.createElement('canvas'); c.width = width; c.height = height
+  const g = c.getContext('2d')
+  const h = g.createLinearGradient(0, 0, width, 0)
+  h.addColorStop(0, 'rgba(255,255,255,0)'); h.addColorStop(.5, 'rgba(255,255,255,1)'); h.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = h; g.fillRect(0, 0, width, height)
+  g.globalCompositeOperation = 'destination-in'
+  const v = g.createLinearGradient(0, 0, 0, height)
+  v.addColorStop(0, 'rgba(0,0,0,.9)'); v.addColorStop(1, 'rgba(0,0,0,0)')
+  g.fillStyle = v; g.fillRect(0, 0, width, height)
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace
+  return t
+}

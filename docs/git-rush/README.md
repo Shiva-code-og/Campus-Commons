@@ -48,13 +48,35 @@ Both players must be in the right passage, and the chain allows at most two lane
 
 ## Assets and licences
 
-Every asset is generated in code at runtime, so there are no downloaded models, textures or sounds:
+All assets are original, made for this project, and nothing is licensed from anyone else.
 
-- **Textures:** stone flagstones, bricks, rock, lava, iron doors and the command signs are drawn on canvases
-  (`textures.js`).
-- **Characters, chains, walls and the arena** are built from three.js primitives.
+- **Models (made in Blender)** live in `frontend/rush/assets/`. The source file is
+  `docs/git-rush/blender/git-rush-models.blend`, and the game loads them through `rush/assets.js`.
+  - `runner.glb`: the runner. A skinned character (19 bones) with these animations: Idle, Run, Jump, Stumble,
+    Celebrate and Defeat. It has a short-hair and a long-hair variant, and an iron shackle on the left ankle.
+  - `props.glb`: the gate section (one per lane), the wall end, the portcullis door, the bronze sign frame,
+    the big arch, the brazier, the wall torch, three curb stones, three rock spires, a boulder, the rock that
+    hangs under the bridge, and a chain link. Each stone block has baked ambient occlusion and its own tint in
+    the vertex colours.
+- **If the models fail to load**, the game falls back to the shapes built in code (`human.js`, plus the
+  procedural parts of `arena.js` and `wall.js`).
+- **Textures** (stone grain, flagstones, rock, lava, iron and the command signs) are drawn on canvases at
+  runtime (`textures.js`).
 - **Sound** is synthesised with Web Audio.
 - **three.js** is under the MIT licence (`dist/vendor/three-license.txt`).
+
+### Changing a model
+
+1. Open the `.blend` file. The `GR_Character` and `GR_Props` collections hold the source objects, and
+   `GR_Showcase` is a preview scene.
+2. Before exporting the runner, reset the `Runner` rig to location 0 and rotation 0. The showcase moves it.
+3. Export `GR_Props` as GLB with "Vertex Color: Active".
+4. Export the runner (`Runner`, `RunnerBody`, `HairLong`) as GLB with animations set to "Actions".
+
+### Performance
+
+Repeated props are drawn as instances (`placeProp` in `arena.js`). A typical frame on Medium is about 180 draw
+calls.
 
 ## Ideas for later
 

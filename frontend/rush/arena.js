@@ -20,7 +20,7 @@ function boxUV(w, h, d, unit) {
   return g
 }
 
-export function createArena(scene, { quality = 'medium' } = {}) {
+export function createArena(scene, { quality = 'medium', props = null } = {}) {
   const disposables = []
   const keep = (...items) => { disposables.push(...items); return items[0] }
   const strips = [] // { group, period }
@@ -41,10 +41,10 @@ export function createArena(scene, { quality = 'medium' } = {}) {
   const wood = keep(new THREE.MeshStandardMaterial({ color: '#5a3a22', roughness: .9 }))
 
   // Sky and fog.
-  const skyMat = keep(skyMaterial('#4a2a2a', '#c4603a'))
+  const skyMat = keep(skyMaterial('#33304a', '#c8683a'))
   const sky = new THREE.Mesh(keep(new THREE.SphereGeometry(400, 24, 12)), skyMat)
   scene.add(sky)
-  scene.fog = new THREE.Fog('#7a3a28', 30, 175)
+  scene.fog = new THREE.Fog('#6a4236', 30, 175)
 
   // Lava sea far below, glowing.
   const lavaTex = new THREE.CanvasTexture(lava(quality === 'low' ? 256 : 512)); lavaTex.wrapS = lavaTex.wrapT = THREE.RepeatWrapping; lavaTex.repeat.set(14, 14); lavaTex.colorSpace = THREE.SRGBColorSpace
@@ -74,6 +74,21 @@ export function createArena(scene, { quality = 'medium' } = {}) {
   setLanes(3)
 
   const strip = period => { const group = new THREE.Group(); scene.add(group); strips.push({ group, period }); return group }
+  // Repeated props are batched: one instanced draw per prop part per strip, instead of one per copy.
+  const placeProp = (group, name, pos, rotY = 0, scale = [1, 1, 1], opts = {}) => {
+    const batch = group.userData.batch ||= new Map()
+    if (!batch.has(name)) batch.set(name, { opts, list: [] })
+    batch.get(name).list.push(new THREE.Matrix4().compose(new THREE.Vector3(...pos), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, 0)), new THREE.Vector3(...scale)))
+  }
+  const flush = group => {
+    for (const [name, { opts, list }] of group.userData.batch || []) for (const part of props.parts(name)) {
+      const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length)
+      list.forEach((m, i) => mesh.setMatrixAt(i, m))
+      mesh.castShadow = opts.shadow ?? true; mesh.receiveShadow = opts.receive ?? true
+      mesh.computeBoundingSphere(); group.add(mesh); disposables.push({ dispose: () => mesh.dispose() })
+    }
+    delete group.userData.batch
+  }
   const every = (period, fn) => { for (let z = FRONT - period; z < BACK + period; z += period) fn(z) }
 
   // Curb stones along both edges, with a few chips missing.
@@ -81,6 +96,9 @@ export function createArena(scene, { quality = 'medium' } = {}) {
   const curbGeo = keep(boxUV(.7, .55, 1.95, 2.2))
   every(2, z => { for (const side of [-1, 1]) {
     if (Math.abs((z * 7.3 + side * 3) % 11) < 1.2) continue
+    if (props) {
+      placeProp(curbs, ['CurbA', 'CurbB', 'CurbC'][Math.abs(Math.round(z * 3 + side)) % 3], [side * (HALF_WIDTH - .35), 0, z], Math.sin(z * 7 + side) * .04); continue
+    }
     const c = new THREE.Mesh(curbGeo, stone); c.position.set(side * (HALF_WIDTH - .35), .22 + ((z * 13 + side) % 3) * .03, z); c.castShadow = c.receiveShadow = true; curbs.add(c)
   } })
 
@@ -88,6 +106,10 @@ export function createArena(scene, { quality = 'medium' } = {}) {
   const under = strip(12)
   const spikeGeo = keep(new THREE.ConeGeometry(1, 1, 6, 1).rotateX(Math.PI))
   every(6, z => { for (const x of [-4, 0, 4]) {
+    if (props) {
+      const h = 3 + Math.abs(Math.sin(z * .7 + x)) * 5
+      placeProp(under, 'Underside', [x + Math.sin(z) * .8, -1.5, z], z + x, [1.7, h / 3.2, 1.7], { shadow: false }); continue
+    }
     const s = new THREE.Mesh(spikeGeo, darkRock); const h = 3 + Math.abs(Math.sin(z * .7 + x)) * 5
     s.scale.set(2.2, h, 2.2); s.position.set(x + Math.sin(z) * .8, -1.6 - h / 2, z); under.add(s)
   } })
@@ -99,6 +121,11 @@ export function createArena(scene, { quality = 'medium' } = {}) {
   const postGeo = keep(new THREE.CylinderGeometry(.06, .09, 2.2, 6)), bowlGeo = keep(new THREE.CylinderGeometry(.22, .1, .22, 8))
   const flames = []
   every(16, z => { for (const side of [-1, 1]) {
+    if (props) {
+      placeProp(torches, 'Brazier', [side * (HALF_WIDTH - .3), 0, z])
+      const flame = new THREE.Sprite(flameMat); flame.position.set(side * (HALF_WIDTH - .3), 2.75, z); flame.scale.setScalar(1.2); torches.add(flame)
+      flames.push({ flame, seed: z * .37 + side }); continue
+    }
     const post = new THREE.Mesh(postGeo, iron); post.position.set(side * (HALF_WIDTH - .3), 1.3, z); post.castShadow = true; torches.add(post)
     const bowl = new THREE.Mesh(bowlGeo, iron); bowl.position.set(side * (HALF_WIDTH - .3), 2.45, z); torches.add(bowl)
     const flame = new THREE.Sprite(flameMat); flame.position.set(side * (HALF_WIDTH - .3), 2.85, z); flame.scale.setScalar(1.1); torches.add(flame)
@@ -111,16 +138,25 @@ export function createArena(scene, { quality = 'medium' } = {}) {
   const linkGeo = keep(new THREE.TorusGeometry(.09, .025, 4, 8))
   const hanging = []
   every(48, z => {
+    if (props) {
+      placeProp(arches, 'Arch', [0, 0, z])
+      for (const t of [-.75, -.5, -.25, .25, .5, .75]) {
+        const x = 7.35 * t * .95, top = 7.4 + Math.sqrt(Math.max(0, 1 - (x / 7.2) ** 2)) * 7.2 * .32 - .12
+        hanging.push({ x, z, top, length: 8 + Math.round(Math.abs(Math.sin(x * 3.1 + z)) * 14) })
+      }
+      return
+    }
     for (const side of [-1, 1]) { const p = new THREE.Mesh(pillarGeo, stone); p.position.set(side * (HALF_WIDTH + 1.15), 3.6, z); p.castShadow = true; arches.add(p) }
     const beam = new THREE.Mesh(beamGeo, stone); beam.position.set(0, 8.6, z); beam.castShadow = true; arches.add(beam)
-    for (const x of [-5, -1.5, 2, 5.2]) hanging.push({ x, z, length: 6 + Math.round(Math.abs(Math.sin(x * z)) * 8) })
+    for (const x of [-5, -1.5, 2, 5.2]) hanging.push({ x, z, top: 8.05, length: 6 + Math.round(Math.abs(Math.sin(x * z)) * 8) })
   })
   const linkCount = hanging.reduce((n, h) => n + h.length, 0)
-  const links = new THREE.InstancedMesh(linkGeo, iron, linkCount)
+  const linkStep = props ? .17 : .16
+  const links = new THREE.InstancedMesh(props?.geometryOf('ChainLink') || linkGeo, props ? props.materials.IronP : iron, linkCount)
   { let i = 0; const m = new THREE.Matrix4(), q = new THREE.Quaternion()
     for (const h of hanging) for (let k = 0; k < h.length; k++) {
       q.setFromEuler(new THREE.Euler(0, k % 2 ? Math.PI / 2 : 0, Math.PI / 2))
-      m.compose(new THREE.Vector3(h.x, 8.05 - k * .16, h.z), q, new THREE.Vector3(1, 1, 1)); links.setMatrixAt(i++, m)
+      m.compose(new THREE.Vector3(h.x, h.top - k * linkStep, h.z), q, new THREE.Vector3(1, 1, 1)); links.setMatrixAt(i++, m)
     } }
   arches.add(links)
 
@@ -129,12 +165,19 @@ export function createArena(scene, { quality = 'medium' } = {}) {
   { const pos = spireGeo.attributes.position; for (let i = 0; i < pos.count; i++) { const y = pos.getY(i); pos.setX(i, pos.getX(i) * (1 + Math.sin(y * 9 + i) * .12)); pos.setZ(i, pos.getZ(i) * (1 + Math.cos(y * 7 + i) * .12)) } spireGeo.computeVertexNormals() }
   const near = strip(90)
   every(30, z => { for (const side of [-1, 1]) {
-    const s = new THREE.Mesh(spireGeo, darkRock), h = 40 + Math.abs(Math.sin(z * 1.3 + side)) * 22
+    const h = 40 + Math.abs(Math.sin(z * 1.3 + side)) * 22
+    if (props) {
+      placeProp(near, ['SpireA', 'SpireB', 'SpireC'][Math.abs(Math.round(z / 30 + side)) % 3], [side * (26 + Math.abs(Math.sin(z * .4)) * 16), -40, z], z, [4 + Math.abs(Math.cos(z)) * 3, h / 10, 4], { shadow: false }); continue
+    }
+    const s = new THREE.Mesh(spireGeo, darkRock)
     s.scale.set(5 + Math.abs(Math.cos(z)) * 4, h, 5); s.position.set(side * (26 + Math.abs(Math.sin(z * .4)) * 16), -34 + h / 2 - 6, z); near.add(s)
   } })
   const far = new THREE.Group(); scene.add(far)
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2, r = 140 + (i % 4) * 30, h = 50 + (i * 37 % 60)
+    if (props) {
+      placeProp(far, ['SpireA', 'SpireB', 'SpireC'][i % 3], [Math.cos(a) * r, -42, Math.sin(a) * r - 40], i, [11, h / 9, 10], { shadow: false, receive: false }); continue
+    }
     const s = new THREE.Mesh(spireGeo, darkRock); s.scale.set(14, h, 12); s.position.set(Math.cos(a) * r, -34 + h / 2 - 8, Math.sin(a) * r - 40); far.add(s)
   }
   // Floating islands with a wooden bridge here and there, far away.
@@ -142,11 +185,14 @@ export function createArena(scene, { quality = 'medium' } = {}) {
   for (let i = 0; i < 7; i++) {
     const g = new THREE.Group(), side = i % 2 ? 1 : -1
     const top = new THREE.Mesh(keep(boxUV(8, 1.2, 8, 3)), stone); g.add(top)
-    const rocky = new THREE.Mesh(islandGeo, darkRock); rocky.scale.set(5, 7, 5); rocky.position.y = -6.2; g.add(rocky)
+    if (props) { const rocky = props.make('Underside', { shadow: false }); rocky.scale.set(3.4, 3.2, 3.4); rocky.position.y = -.6; g.add(rocky) }
+    else { const rocky = new THREE.Mesh(islandGeo, darkRock); rocky.scale.set(5, 7, 5); rocky.position.y = -6.2; g.add(rocky) }
     if (i % 3 === 0) { const plank = new THREE.Mesh(keep(new THREE.BoxGeometry(1.6, .15, 14)), wood); plank.position.set(0, .4, 10); g.add(plank) }
     g.position.set(side * (60 + i * 9), 2 + (i % 3) * 6, -40 - i * 28); g.rotation.y = i
     far.add(g)
   }
+
+  if (props) for (const group of [curbs, under, torches, arches, near, far]) flush(group)
 
   // Embers rising from below.
   const emberCount = { low: 70, medium: 200, high: 380 }[quality] || 200

@@ -3,16 +3,17 @@
 // The floor scrolls under the runners, so links lying on the ground slide back with it.
 import * as THREE from 'three'
 
-export function createChain(scene, { links = 22, length = .16, floor = 0 } = {}) {
+export function createChain(scene, { links = 22, length = .16, floor = 0, linkGeometry = null, linkMaterial = null } = {}) {
   const points = Array.from({ length: links + 1 }, () => ({ p: new THREE.Vector3(), o: new THREE.Vector3() }))
-  const geometry = new THREE.TorusGeometry(length * .48, length * .13, 5, 10)
-  const material = new THREE.MeshStandardMaterial({ color: '#4a423b', roughness: .45, metalness: .85 })
+  const own = !linkGeometry
+  const geometry = linkGeometry || new THREE.TorusGeometry(length * .48, length * .13, 5, 10)
+  const material = linkMaterial || new THREE.MeshStandardMaterial({ color: '#4a423b', roughness: .45, metalness: .85 })
   const mesh = new THREE.InstancedMesh(geometry, material, links)
   mesh.castShadow = true
   mesh.frustumCulled = false
   scene.add(mesh)
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), twist = new THREE.Quaternion(), dir = new THREE.Vector3(), mid = new THREE.Vector3()
-  const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1), scale = new THREE.Vector3(1, 1, 1)
+  const X = new THREE.Vector3(1, 0, 0), scale = new THREE.Vector3(1, 1, 1)
   let started = false
   return {
     mesh,
@@ -55,7 +56,7 @@ export function createChain(scene, { links = 22, length = .16, floor = 0 } = {})
     },
     // How hard the chain is pulled (1 = taut): used to stop two players drifting too far apart.
     reach: links * length,
-    dispose() { scene.remove(mesh); geometry.dispose(); material.dispose(); mesh.dispose() },
+    dispose() { scene.remove(mesh); if (own) { geometry.dispose(); material.dispose() } mesh.dispose() },
     reset() { started = false },
   }
 }
