@@ -117,3 +117,26 @@ test('Git Rush runs are saved only after the server replays them; bests, stars a
     await DB.close?.()
   }
 })
+
+test('command pieces: words in order with a role, decoys never include the answer, build scoring is replayed', async () => {
+  const { piecesOf, pieceOptions, scorePieces } = await import('../../frontend/rush/levels.js')
+  assert.deepEqual(piecesOf('git config --global user.name "Asha"').map(p => [p.text, p.role]),
+    [['git', 'program'], ['config', 'command'], ['--global', 'option'], ['user.name', 'setting'], ['"Asha"', 'message']])
+  assert.deepEqual(piecesOf('git remote add origin https://github.com/asha/site.git').map(p => p.role), ['program', 'command', 'command', 'remote', 'address'])
+  assert.deepEqual(piecesOf('git switch -c login').map(p => p.role), ['program', 'command', 'option', 'branch'])
+  for (const level of LEVELS) for (const step of level.steps) for (const piece of piecesOf(step.cmd)) for (const mode of ['easy', 'hard']) {
+    const options = pieceOptions(piece, mode)
+    assert.equal(options.filter(text => text === piece.text).length, 1, `${piece.text} appears once`)
+    assert.equal(options.length, MODES[mode].choices)
+  }
+  const first = LEVELS[0], words = first.steps.flatMap(step => piecesOf(step.cmd).map(p => p.text))
+  const clean = scorePieces(first.id, 'easy', words)
+  const sloppy = scorePieces(first.id, 'easy', ['npm', ...words])
+  assert.ok(clean.bonus > sloppy.bonus && sloppy.misses === 1)
+  assert.equal(scorePieces(first.id, 'easy', words.slice(1)), null, 'out of order never finishes')
+  assert.equal(scorePieces(first.id, 'easy', words.slice(0, -1)), null, 'unfinished')
+  assert.equal(scorePieces(first.id, 'training', words).bonus, 0)
+  const withBuild = replayRun(first.id, 'easy', perfect(first), words), without = replayRun(first.id, 'easy', perfect(first))
+  assert.equal(withBuild.score, without.score + clean.bonus)
+  assert.equal(replayRun(first.id, 'easy', perfect(first), ['git']), null, 'a half build is refused')
+})

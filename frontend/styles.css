@@ -1710,3 +1710,41 @@ button .ui-icon svg, .button .ui-icon svg { width: 16px; height: 16px; }
 .gr-repo footer b, .gr-config b { color: #8dffb4; font-weight: 600; }
 .gr-learn-view .gr-config { min-height: 0; padding-bottom: 0; }
 .gr-results .gr-actions { position: sticky; bottom: -22px; margin: 0 -24px -22px; padding: 12px 24px 16px; background: linear-gradient(transparent, #1b120d 30%); }
+
+/* Git Rush: build run (command pieces) */
+.gr-build { position: absolute; left: 12px; top: 92px; width: min(420px, 40%); padding: 10px 12px; border-radius: 14px; background: #160d09d6; border: 1px solid #ffb35a44; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.gr-build[hidden] { display: none; }
+.gr-build header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.gr-build header b { color: #ffb35a; font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; }
+.gr-build header span { font: 800 .9rem Manrope, sans-serif; color: #ffe2bf; }
+.gr-build ol { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gr-build li { display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: start; padding: 6px 8px; border-radius: 10px; background: #ffffff08; transition: background .2s; }
+.gr-build li.now { background: #ffb34722; box-shadow: inset 0 0 0 1px #ffb34788; }
+.gr-build li.later { opacity: .45; }
+.gr-build-icon { font-size: 1.3rem; text-align: center; }
+.gr-build li small { display: block; color: #ffd9a8; font-size: .74rem; margin-bottom: 4px; }
+.gr-build p { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
+.gr-build code { display: inline-flex; align-items: center; gap: 3px; min-height: 24px; padding: 2px 7px; border-radius: 7px; font-size: .8rem; }
+.gr-build code.got { background: #39e87522; color: #b8ffd0; border: 1px solid #39e87555; animation: gr-got .35s ease-out; }
+.gr-build code.next { background: #ffb347; color: #2a1406; font-weight: 800; animation: gr-pulse-chip .8s ease-in-out infinite; }
+.gr-build code.next i { font-style: normal; font-family: Inter, sans-serif; font-size: .72rem; }
+.gr-build code.slot { min-width: 34px; justify-content: center; background: transparent; border: 1px dashed #ffffff40; color: #ffffffa0; }
+.gr-build li.done code.got { animation: none; }
+@keyframes gr-got { from { transform: translateY(-14px) scale(1.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes gr-pulse-chip { 50% { box-shadow: 0 0 14px #ffb347; } }
+.gr-pop.built { font-size: 1.15rem; color: #b8ffd0; background: #0f1a12d8; border: 1px solid #39e87566; }
+.gr-pop.built code { color: #fff; }
+.gr-pop code { font-family: "JetBrains Mono", Consolas, monospace; }
+.gr-pieces { display: flex; flex-wrap: wrap; gap: 5px; }
+.gr-pieces > span { display: inline-grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 5px; align-items: center; padding: 4px 8px; border-radius: 9px; background: #ffffff10; border: 1px solid #ffb35a40; }
+.gr-pieces i { grid-row: span 2; font-style: normal; font-size: 1.1rem; }
+.gr-pieces b { font: 700 .88rem "JetBrains Mono", Consolas, monospace; color: #ffd9a8; }
+.gr-pieces small { font-size: .62rem; text-transform: uppercase; letter-spacing: .05em; color: #c9a888; }
+.gr-learn-flow { padding: 8px 12px; border-radius: 10px; background: #ffb34718; border: 1px solid #ffb34744; }
+@media (max-width: 700px) {
+  .gr-hud.is-build .gr-mission { display: none; }
+  .gr-build { top: 8px; left: 8px; width: calc(100% - 140px); padding: 8px; }
+  .gr-build li.done, .gr-build li.later { display: none; }
+  .gr-build code { font-size: .7rem; min-height: 20px; }
+}
+@media (prefers-reduced-motion: reduce) { .gr-build code.next, .gr-build code.got { animation: none; } }

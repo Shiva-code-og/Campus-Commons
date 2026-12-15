@@ -22,7 +22,7 @@ export async function gitRushApi({ db, request, path, user, json, body, RequestE
     const level = input?.level, mode = input?.mode
     if (level !== 'endless' && !LEVELS.some(item => item.id === level)) throw new RequestError(400, 'Unknown level.')
     if (!MODES[mode] || mode === 'training') throw new RequestError(400, 'Unknown mode.')
-    const result = replayRun(level, mode, input?.picks)
+    const result = replayRun(level, mode, input?.picks, input?.pieces ?? null)
     if (!result) throw new RequestError(422, 'That run could not be checked. Play it again and it will save.')
     const progress = await load()
     let best = false

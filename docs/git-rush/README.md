@@ -33,6 +33,23 @@ reaches you.
 
   `build.mjs` bundles it to `dist/rush/rush.js`. It downloads only on the Git Rush page.
 
+## Build run (before the walls)
+
+Each level starts with a fast warm-up. Every command is split into its pieces, for example
+`git` · `config` · `--global` · `user.name` · `"Asha"` (`piecesOf` in `levels.js`). Each piece has a role and a
+symbol: 🛠️ program, ⌨️ or the command's own icon, 🚩 option, ⚙️ setting, 📄 file, 🌿 branch, ☁️ remote name,
+🔗 address, 📍 commit, 💬 text.
+
+Rows of glowing tablets (`pieces.js`) rush at the runner. You run through the next piece, and the command
+builds up in the panel on the left. The decoys share the right piece's role, so a row can't be solved by its
+look alone, and Hard adds a misspelt decoy.
+
+A wrong piece shatters, the right one lights up green, and the same piece comes again. Rows speed up with every
+piece you get right.
+
+The server replays the pieces you picked to award the build bonus (`scorePieces`). The run is skipped in
+Endless.
+
 ## Modes
 
 | Mode | What changes |

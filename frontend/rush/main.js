@@ -12,7 +12,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { gitQuest } from '../git-lab-client.js'
 import { createGitView, areasOf } from '../git-view.js'
-import { LEVELS, MODES, ENVS, DOES, createRun, judge, optionsFor, iconOf, subOf, starsFor } from './levels.js'
+import { LEVELS, MODES, ENVS, DOES, createRun, judge, optionsFor, iconOf, subOf, starsFor, piecesOf, pieceOptions, scorePieces } from './levels.js'
+import { createPieceRow } from './pieces.js'
 import { createArena, LANE } from './arena.js'
 import { createWall, laneX } from './wall.js'
 import { createHuman, OUTFITS } from './human.js'
@@ -62,6 +63,7 @@ export async function startRush({ root, api, notify }) {
           <button type="button" class="gr-icon-btn" id="gr-pause-btn" aria-label="Pause (Esc)" title="Pause (Esc)"><svg viewBox="0 0 24 24"><path d="M7 4h3v16H7zM14 4h3v16h-3z"/></svg></button></div>
       </div>
       <ol class="gr-walls" id="gr-walls" aria-label="Walls in this level"></ol>
+      <div class="gr-build" id="gr-build" hidden aria-live="polite"></div>
       <div class="gr-repo" id="gr-repo"><canvas id="gr-repo-canvas"></canvas><footer id="gr-config"></footer></div>
       <ol class="gr-lanes" id="gr-lanes" aria-label="Passages, left to right"></ol>
       <div class="gr-touch" id="gr-touch"${touch ? '' : ' hidden'}><button type="button" id="gr-left" aria-label="Move left">◀</button><button type="button" id="gr-right" aria-label="Move right">▶</button></div>
@@ -155,7 +157,7 @@ export async function startRush({ root, api, notify }) {
   const game = {
     state: 'menu', level: LEVELS[0], mode: localStorage.getItem('git-rush-mode') || 'easy', count: 1,
     run: null, picks: [], wall: null, wallState: 'none', correct: [], wallsCleared: 0,
-    gap: 0, timer: 0, floor: 0, shake: 0, lanes: 3, locked: false, saved: null,
+    gap: 0, timer: 0, floor: 0, shake: 0, lanes: 3, locked: false, saved: null, phase: 'walls', build: null, rows: [], row: null,
   }
   if (!MODES[game.mode] || game.mode === 'endless') game.mode = 'easy'
   const unlocked = index => index === 0 || Boolean(progress.levels?.[LEVELS[index - 1].id])
@@ -190,22 +192,29 @@ export async function startRush({ root, api, notify }) {
   function renderStats() {
     const { stats } = game.run, c = MODES[game.runMode]
     $('gr-lives').innerHTML = Number.isFinite(c.lives) ? Array.from({ length: c.lives }, (_, i) => `<i class="${i < c.lives - stats.mistakes ? 'on' : ''}">${HEART}</i>`).join('') : '<span class="gr-free">Training · no lives lost</span>'
-    $('gr-score').textContent = stats.score
+    $('gr-score').textContent = stats.score + (game.build?.bonus || 0)
     $('gr-combo').hidden = stats.combo < 2
     $('gr-combo').textContent = `Combo ×${stats.combo}`
   }
   function renderMission() {
     const { run } = game, level = run.level, c = MODES[game.runMode]
     $('gr-level').textContent = `${game.runMode === 'endless' ? 'Endless · ' : ''}Level ${level.n} · ${level.title} · ${ENVS[level.env].name}`
+    if (game.phase === 'build') {
+      $('gr-task').textContent = 'Warm-up: run through the pieces of each command, in order. Fast!'
+      $('gr-story').hidden = true
+      return
+    }
     $('gr-task').textContent = c.task ? `Wall ${run.stepIndex + 1}/${level.steps.length}: ${run.step.task}` : `Wall ${run.stepIndex + 1}/${level.steps.length}: ${level.objective} Read your repository and pick the next command.`
     $('gr-story').hidden = !run.story
     $('gr-story').textContent = run.story || ''
     $('gr-walls').innerHTML = level.steps.map((_, i) => `<li class="${i < run.stepIndex ? 'done' : i === run.stepIndex ? 'now' : ''}"></li>`).join('')
   }
   function renderLanes() {
-    const options = game.wall?.options || []
+    const building = game.phase === 'build' && game.row
+    const options = building ? game.row.options : game.wall?.options || []
+    const pieceIcon = building ? game.build.words[game.build.at]?.icon : null
     $('gr-lanes').innerHTML = options.map((line, i) => `<li data-lane="${i}" class="${players.some(p => p.lane === i) ? 'here' : ''}">
-      <span aria-hidden="true">${iconOf(line)}</span><code>${esc(line)}</code>${players.length === 2 ? players.map((p, n) => p.lane === i ? `<b class="p${n + 1}">P${n + 1}</b>` : '').join('') : ''}</li>`).join('')
+      <span aria-hidden="true">${pieceIcon || iconOf(line)}</span><code>${esc(line)}</code>${players.length === 2 ? players.map((p, n) => p.lane === i ? `<b class="p${n + 1}">P${n + 1}</b>` : '').join('') : ''}</li>`).join('')
     $('gr-lanes').style.setProperty('--lanes', options.length || 3)
   }
   let popTimer = null
@@ -226,7 +235,7 @@ export async function startRush({ root, api, notify }) {
   }
 
   function home() {
-    game.state = 'menu'; hud.hidden = true; clearWall(); game.run = null
+    game.state = 'menu'; hud.hidden = true; clearWall(); clearRows(); game.build = null; game.run = null
     setPlayers(1); arena.setEnv('lava'); arena.setLanes(3)
     players[0].human.set('idle')
     sound.music(false)
@@ -302,7 +311,8 @@ export async function startRush({ root, api, notify }) {
         <p class="gr-objective">${esc(level.objective)}</p>
         <ol class="gr-steps">${level.steps.map((step, i) => `<li><button type="button" data-frame="${i + 1}">
           <span class="gr-step-n">${i + 1}</span><span class="gr-step-icon" aria-hidden="true">${iconOf(step.cmd)}</span>
-          <span class="gr-step-body">${step.story ? `<em>${esc(step.story)}</em>` : ''}<code>${esc(step.cmd)}</code><span>${esc(step.explain)}</span></span></button></li>`).join('')}</ol>
+          <span class="gr-step-body">${step.story ? `<em>${esc(step.story)}</em>` : ''}<span class="gr-pieces">${piecesOf(step.cmd).map(piece => `<span title="${esc(piece.label)}"><i aria-hidden="true">${piece.icon}</i><b>${esc(piece.text)}</b><small>${esc(piece.label)}</small></span>`).join('')}</span><span>${esc(step.explain)}</span></span></button></li>`).join('')}</ol>
+        <p class="gr-note gr-learn-flow">⚡ First you run through these pieces in order to build each command. Then the walls come.</p>
       </div>
       <div class="gr-learn-side">
         <div class="gr-learn-view"><header><b id="gr-learn-title">Starting point</b><button type="button" id="gr-learn-play">Play ▶</button></header>
@@ -359,6 +369,8 @@ export async function startRush({ root, api, notify }) {
     game.run = createRun(levelId, mode)
     game.level = levelId === 'endless' ? null : game.run.level
     game.picks = []; game.wallsCleared = 0; game.saved = null
+    clearRows(); game.build = null; game.phase = levelId === 'endless' ? 'walls' : 'build'
+    $('gr-build').hidden = true; $('gr-repo').hidden = false; $('gr-walls').hidden = false; hud.classList.remove('is-build')
     game.lanes = MODES[mode].choices
     setPlayers(touch ? 1 : game.count)
     const middle = Math.floor((game.lanes - 1) / 2)
@@ -389,13 +401,100 @@ export async function startRush({ root, api, notify }) {
         game.state = 'play'
         players.forEach(p => p.human.set('run'))
         sound.music(true)
-        spawnWall()
+        if (game.phase === 'build') startBuild(); else spawnWall()
         return
       }
       n--
       setTimeout(tick, 800)
     }
     tick()
+  }
+  // ---------------------------------------------------------------------------------------------------------
+  // Build run: before the walls, every command of the level is assembled word by word. Rows of tablets rush
+  // at the runner; run through the next word. It speeds up with every piece you get right.
+  // ---------------------------------------------------------------------------------------------------------
+  const BUILD = { training: { speed: 8, read: 3.2 }, easy: { speed: 15, read: 1.5 }, medium: { speed: 18, read: 1.3 }, hard: { speed: 21, read: 1.15 } }
+  function clearRows() { for (const row of game.rows) row.dispose(); game.rows = []; game.row = null }
+  function startBuild() {
+    const level = game.run.level
+    game.build = {
+      words: level.steps.flatMap((step, s) => piecesOf(step.cmd).map((piece, i, all) => ({ ...piece, step: s, last: i === all.length - 1 }))),
+      at: 0, picks: [], misses: 0, streak: 0, bonus: 0, speed: BUILD[game.runMode].speed,
+    }
+    $('gr-repo').hidden = true; $('gr-walls').hidden = true; $('gr-build').hidden = false
+    hud.classList.add('is-build')
+    renderMission()
+    pop('Build the commands!<small>Run through each piece, in order</small>', 'level')
+    sound.whoosh()
+    spawnRow(true)
+  }
+  function spawnRow(first = false) {
+    const b = game.build, piece = b.words[b.at]
+    const options = pieceOptions(piece, game.runMode)
+    const row = createPieceRow(scene, options.map(text => ({ text, icon: piece.icon, label: piece.label })), arena.textures.glow)
+    row.options = options; row.correct = options.indexOf(piece.text); row.active = true
+    row.z = -Math.max(12, b.speed * BUILD[game.runMode].read) - (first ? 14 : 0)
+    game.rows.push(row); game.row = row
+    renderLanes(); renderBuild()
+  }
+  function resolveRow() {
+    const b = game.build, row = game.row, piece = b.words[b.at]
+    row.active = false
+    const wrong = players.findIndex(p => p.lane !== row.correct)
+    const pick = wrong >= 0 ? row.options[players[wrong].lane] : piece.text
+    b.picks.push(pick)
+    const points = MODES[game.runMode].points
+    if (wrong < 0) {
+      row.collect(row.correct)
+      effects.sparks(row.position(row.correct), '#ffd27a', 34)
+      b.streak++; b.at++
+      if (points) b.bonus += Math.round(points / 10) + Math.min(b.streak, 10) * 2
+      b.speed = Math.min(BUILD[game.runMode].speed + 7, b.speed + .3)
+      sound.pick(b.streak)
+      if (piece.last) {
+        const step = game.run.level.steps[piece.step]
+        sound.right()
+        pop(`${iconOf(step.cmd)} <code>${esc(step.cmd)}</code><small>${esc(step.explain)}</small>`, 'built')
+      } else if (b.streak > 2 && b.streak % 5 === 0) pop(`Streak ×${b.streak}!`, 'good')
+    } else {
+      row.shatter(players[wrong].lane); row.reveal(row.correct)
+      effects.sparks(row.position(players[wrong].lane), '#ff5a4e', 26)
+      b.misses++; b.streak = 0; game.shake = .3
+      sound.miss()
+      pop(`Not <code>${esc(pick)}</code><small>Next is ${piece.icon} a ${esc(piece.label)}: it comes again</small>`, 'warn')
+    }
+    renderStats()
+    if (b.at >= b.words.length) return endBuild()
+    spawnRow()
+  }
+  function endBuild() {
+    const b = game.build, result = scorePieces(game.levelId, game.runMode, b.picks)
+    b.bonus = result?.bonus || 0; b.done = true
+    game.row = null
+    renderStats(); renderBuild()
+    pop(`All commands built!${!b.misses && MODES[game.runMode].points ? ` Perfect +${MODES[game.runMode].points}` : ''}<small>Now survive the walls</small>`, 'level')
+    sound.level()
+    setTimeout(() => {
+      if (game.phase !== 'walls' || !game.run) return
+      $('gr-build').hidden = true; $('gr-repo').hidden = false; $('gr-walls').hidden = false; hud.classList.remove('is-build'); sizeRepo(); renderMission()
+    }, 1600)
+    game.phase = 'walls'
+    game.gap = 2.4
+  }
+  function renderBuild() {
+    const b = game.build
+    if (!b) return
+    const steps = game.run.level.steps, current = b.done ? null : b.words[b.at]
+    const words = b.words.map((word, i) => ({ ...word, i }))
+    $('gr-build').innerHTML = `<header><b>Build the commands</b><span>${current ? current.step + 1 : steps.length}/${steps.length}</span></header>
+      <ol>${steps.map((step, s) => {
+        const state = !current || s < current.step ? 'done' : s === current.step ? 'now' : 'later'
+        return `<li class="${state}"><span class="gr-build-icon" aria-hidden="true">${iconOf(step.cmd)}</span><div>
+          ${state === 'now' && MODES[game.runMode].task ? `<small>${esc(step.task)}</small>` : ''}
+          <p>${words.filter(word => word.step === s).map(word => word.i < b.at || b.done ? `<code class="got">${esc(word.text)}</code>`
+            : word.i === b.at ? `<code class="next">${word.icon} <i>${esc(word.label)}?</i></code>`
+            : `<code class="slot" aria-hidden="true">${state === 'now' ? word.icon : ''}</code>`).join('')}</p></div></li>`
+      }).join('')}</ol>`
   }
   function clearWall() { game.wall?.dispose(); game.wall = null; game.wallState = 'none' }
   function spawnWall(distance = SPAWN) {
@@ -525,11 +624,13 @@ export async function startRush({ root, api, notify }) {
     const level = endless ? null : run.level
     const next = level && LEVELS[LEVELS.indexOf(level) + 1]
     const misses = stats.history.filter(item => !item.ok)
+    const build = game.build?.done ? game.build : null
     showScreen(`<div class="gr-card gr-results">
       <small class="gr-kicker">${endless ? 'Endless' : `Level ${level.n} · ${esc(level.title)} · ${MODES[game.runMode].label}`}</small>
       <h2>${endless ? `${stats.walls} walls survived` : won ? 'Level complete!' : 'Out of lives'}</h2>
       ${won && !endless ? `<div class="gr-stars big">${[1, 2, 3].map(s => `<i class="${s <= stars ? 'on' : ''}">${STAR}</i>`).join('')}</div>` : ''}
-      <div class="gr-numbers"><span><b>${stats.score}</b><small>score</small></span><span><b>${stats.bestCombo}</b><small>best combo</small></span><span><b>${stats.mistakes}</b><small>mistakes</small></span></div>
+      <div class="gr-numbers"><span><b>${stats.score + (build?.bonus || 0)}</b><small>score</small></span><span><b>${stats.bestCombo}</b><small>best combo</small></span><span><b>${stats.mistakes}</b><small>mistakes</small></span></div>
+      ${build ? `<p class="gr-note">Build run: ${build.words.length} pieces, ${build.misses ? `${build.misses} missed` : 'no misses'}${build.bonus ? `, +${build.bonus} bonus` : ''}.</p>` : ''}
       <p class="gr-save" id="gr-save">${scored ? 'Saving…' : game.runMode === 'training' ? 'Training runs are not scored. Try Easy next!' : 'Finish the level to save a score.'}</p>
       ${endless ? '' : `<h3>The workflow</h3><ol class="gr-review">${level.steps.map((step, i) => {
         const wrong = misses.filter(item => item.level === level.id && item.step === i)
@@ -547,7 +648,7 @@ export async function startRush({ root, api, notify }) {
     if (won && next) $('gr-next-level').onclick = () => { hud.hidden = true; learn(next) }
     if (!scored) return
     try {
-      const saved = await api('git-rush/run', 'PUT', { level: game.levelId, mode: game.runMode, picks: game.picks })
+      const saved = await api('git-rush/run', 'PUT', { level: game.levelId, mode: game.runMode, picks: game.picks, ...(build ? { pieces: build.picks } : {}) })
       progress = saved.progress
       const el = $('gr-save')
       if (el) el.innerHTML = saved.best ? '🎉 <b>New personal best!</b> Saved to your profile.' : `Saved. Your best here: <b>${endless ? progress.endless : progress.levels[game.levelId].best}</b>`
@@ -619,7 +720,15 @@ export async function startRush({ root, api, notify }) {
     last = now
     const playing = game.state === 'play'
     let floor = 0
-    if (playing && game.wall) {
+    if (playing) {
+      for (const row of game.rows) { row.z += game.floor * dt; row.update(dt) }
+      if (game.row?.active && game.row.z >= -.35) resolveRow()
+      game.rows = game.rows.filter(row => { if (row.z > 14) { row.dispose(); return false } return true })
+    }
+    if (playing && game.phase === 'build') {
+      floor = game.build.speed
+      sound.rumble(0)
+    } else if (playing && game.wall) {
       const wall = game.wall, speed = wallSpeed()
       const moving = ['approach', 'passing', 'blocked'].includes(game.wallState)
       if (moving) {
@@ -644,6 +753,7 @@ export async function startRush({ root, api, notify }) {
     }
     game.floor += (floor - game.floor) * (1 - Math.exp(-dt * 4))
     arena.update(dt, game.floor)
+    effects.streaks(playing ? game.floor : 0)
     effects.update(dt, game.floor)
 
     // Runners.
@@ -682,7 +792,7 @@ export async function startRush({ root, api, notify }) {
     }
     if (playing) camTarget.y += Math.sin(now / 1000 * 9.5) * .03 * Math.min(1, game.floor / 4)
     camera.position.lerp(camTarget, 1 - Math.exp(-dt * 4))
-    const fovTarget = baseFov + (playing ? Math.min(4, game.floor * .6) : 0)
+    const fovTarget = baseFov + (playing ? Math.min(11, game.floor * .5) : 0)
     if (Math.abs(camera.fov - fovTarget) > .05) { camera.fov += (fovTarget - camera.fov) * (1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix() }
     if (game.shake > 0) { game.shake -= dt; camera.position.x += (Math.random() - .5) * game.shake * .5; camera.position.y += (Math.random() - .5) * game.shake * .4 }
     camera.lookAt(look)

@@ -72,17 +72,43 @@ export function createEffects(scene, { glowTex, quality = 'medium' }) {
     const fall = new THREE.Mesh(fallGeo, fallMat); fall.position.set(x, -2, z); fall.rotation.y = ry; falls.add(fall)
     const splash = new THREE.Sprite(splashMat); splash.position.set(x, -32, z); splash.scale.setScalar(26); falls.add(splash)
   }
+  // Speed streaks: thin lines rushing past when the runners go fast.
+  const streakCount = quality === 'low' ? 40 : 90
+  const streakPos = new Float32Array(streakCount * 6), streakSeed = []
+  const streakGeo = new THREE.BufferGeometry(); streakGeo.setAttribute('position', new THREE.BufferAttribute(streakPos, 3))
+  const streakMat = new THREE.LineBasicMaterial({ color: '#ffe0b0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })
+  const streakLines = new THREE.LineSegments(streakGeo, streakMat); streakLines.frustumCulled = false; scene.add(streakLines)
+  owned.push(streakGeo, streakMat)
+  const resetStreak = (i, anywhere) => {
+    const side = Math.random() < .5 ? -1 : 1
+    streakSeed[i] = { x: side * (1.6 + Math.random() * 8), y: .3 + Math.random() * 6, z: anywhere ? -40 + Math.random() * 50 : -40 - Math.random() * 10 }
+  }
+  for (let i = 0; i < streakCount; i++) resetStreak(i, true)
+  let streakSpeed = 0
   let time = 0
   return {
+    streaks(speed) { streakSpeed = speed },
     sparks(at, color = '#ffc070', n = 40) { sparks.emit(at, { n, color, speed: 4.5, up: 5, life: .9, gravity: 11, drag: 1 }) },
     dust(at, n = 26, color = '#8a6a52') { dust.emit(at, { n, color, speed: 1.6, up: 1.4, life: 1.3, gravity: .6, drag: 2.2, jitter: 1.2 }) },
     puff(at) { dust.emit(at, { n: 2, color: '#7a5a44', speed: .5, up: .5, life: .6, gravity: 0, drag: 3, jitter: .15 }) },
     update(dt, scroll) {
       time += dt
       sparks.update(dt, scroll); dust.update(dt, scroll)
+      const k = Math.max(0, Math.min(1, (streakSpeed - 9) / 10))
+      streakMat.opacity += (k * .55 - streakMat.opacity) * Math.min(1, dt * 4)
+      streakLines.visible = streakMat.opacity > .01
+      if (streakLines.visible) {
+        const len = .6 + streakSpeed * .09
+        for (let i = 0; i < streakCount; i++) {
+          const q = streakSeed[i]; q.z += streakSpeed * 1.7 * dt
+          if (q.z > 9) resetStreak(i, false)
+          streakPos.set([q.x, q.y, q.z, q.x, q.y, q.z - len], i * 6)
+        }
+        streakGeo.attributes.position.needsUpdate = true
+      }
       fallTex.offset.y = -time * .35
       shafts.children.forEach((s, i) => { s.material.opacity = .07 + Math.sin(time * .4 + i) * .025 })
     },
-    dispose() { sparks.dispose(); dust.dispose(); scene.remove(shafts, falls); for (const o of owned) o.dispose() },
+    dispose() { sparks.dispose(); dust.dispose(); scene.remove(shafts, falls, streakLines); for (const o of owned) o.dispose() },
   }
 }

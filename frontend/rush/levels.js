@@ -308,7 +308,7 @@ export function createRun(levelId, mode) {
 // Server side: replay a list of picks. Valid only if every pick was a passage that wall could show, and the run
 // was finished (all walls cleared) or, in Endless, ended by losing every life.
 export const MAX_PICKS = 600
-export function replayRun(levelId, mode, picks) {
+export function replayRun(levelId, mode, picks, pieces = null) {
   if (mode === 'training' || !Array.isArray(picks) || !picks.length || picks.length > MAX_PICKS) return null
   const runner = createRun(levelId, mode)
   if (!runner) return null
@@ -318,5 +318,88 @@ export function replayRun(levelId, mode, picks) {
   }
   const { stats } = runner
   if (levelId === 'endless' ? !stats.over : !stats.done) return null
-  return { score: stats.score, mistakes: stats.mistakes, walls: stats.walls, bestCombo: stats.bestCombo, stars: levelId === 'endless' ? 0 : starsFor(stats.mistakes), mastery: stats.mastery }
+  // The word-building run before the walls is optional (older clients skip it); when sent, it must check out.
+  let build = null
+  if (pieces != null) { build = scorePieces(levelId, mode, pieces); if (!build) return null }
+  return { score: stats.score + (build?.bonus || 0), build, mistakes: stats.mistakes, walls: stats.walls, bestCombo: stats.bestCombo, stars: levelId === 'endless' ? 0 : starsFor(stats.mistakes), mastery: stats.mastery }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Command pieces: before the walls, every command of the level is built word by word. Each word has a role
+// (program, command, option, setting, file, branch…) with its own symbol, so students see how a command is put
+// together. Decoys come from the same role, so the choice is about meaning, not about the look of a word.
+// ---------------------------------------------------------------------------------------------------------------
+const SUBCOMMANDS = ['init', 'status', 'add', 'commit', 'log', 'branch', 'switch', 'merge', 'remote', 'push', 'fetch', 'pull', 'clone', 'restore', 'revert', 'reset', 'config', 'diff']
+const POOLS = {
+  program: ['gti', 'gut', 'npm', 'get'],
+  command: SUBCOMMANDS,
+  option: ['--global', '--list', '-m', '-u', '-c', '--oneline', '--hard', '--soft', '--staged', '-a', '-v'],
+  setting: ['user.name', 'user.email', 'user.mail', 'core.editor'],
+  file: ['index.html', 'README.md', 'style.css', 'nav.html', 'app.js', 'about.html', 'secrets.txt'],
+  branch: ['main', 'feature', 'login', 'navbar', 'design', 'master', 'dev'],
+  remote: ['origin', 'upstream', 'github'],
+  address: ['https://github.com/asha/site.git', 'https://github.com/asha/sites.git', 'github.com/asha'],
+  commit: ['HEAD', 'HEAD~1', 'HEAD~2', 'main'],
+  message: ['"First commit"', '"Hello"', '"Fix"', '"Asha"', '"asha@college.edu"', '"Merge design"', '"Add navbar"'],
+}
+export const ROLES = {
+  program: { label: 'program', icon: '🛠️' }, command: { label: 'command', icon: '⌨️' }, option: { label: 'option', icon: '🚩' },
+  setting: { label: 'setting', icon: '⚙️' }, file: { label: 'file', icon: '📄' }, branch: { label: 'branch', icon: '🌿' },
+  remote: { label: 'remote name', icon: '☁️' }, address: { label: 'address', icon: '🔗' }, commit: { label: 'commit', icon: '📍' },
+  message: { label: 'text', icon: '💬' },
+}
+export function piecesOf(command) {
+  const words = command.match(/"[^"]*"|'[^']*'|\S+/g) || []
+  return words.map((text, i) => {
+    const before = words[i - 1]
+    let role = 'message'
+    if (i === 0) role = 'program'
+    else if (i === 1 || (before === 'remote' && ['add', 'remove', 'rename'].includes(text))) role = 'command'
+    else if (text.startsWith('-')) role = 'option'
+    else if (/^["']/.test(text)) role = 'message'
+    else if (/^https?:|github\.com/.test(text)) role = 'address'
+    else if (/^user\.|^core\./.test(text)) role = 'setting'
+    else if (/^HEAD/.test(text)) role = 'commit'
+    else if (text === 'origin') role = 'remote'
+    else if (/\.\w+$/.test(text)) role = 'file'
+    else if (['switch', 'branch', 'merge', '-c', '-b', 'main', 'checkout'].includes(before) || before === 'origin') role = 'branch'
+    const sub = i === 1 ? ICONS[text] : null
+    return { text, role, label: ROLES[role].label, icon: sub || ROLES[role].icon }
+  })
+}
+// A misspelt copy (Hard mode): drop one letter of a word.
+const misspell = (text, random) => {
+  const letters = [...text].map((c, i) => [c, i]).filter(([c]) => /[a-z]/i.test(c))
+  if (letters.length < 4) return null
+  const [, at] = letters[1 + Math.floor(random() * (letters.length - 2))]
+  return text.slice(0, at) + text.slice(at + 1)
+}
+// The pieces on one row: the right next word and decoys, shuffled.
+export function pieceOptions(piece, mode, random = Math.random) {
+  const config = MODES[mode] || MODES.easy
+  const want = config.choices - 1
+  const pool = POOLS[piece.role].filter(text => text !== piece.text)
+  const decoys = []
+  if (config.tricky) { const typo = misspell(piece.text, random); if (typo && typo !== piece.text) decoys.push(typo) }
+  const shuffled = pool.slice().sort(() => random() - .5)
+  for (const text of shuffled) if (decoys.length < want && !decoys.includes(text)) decoys.push(text)
+  for (const text of POOLS.option.concat(POOLS.command)) if (decoys.length < want && text !== piece.text && !decoys.includes(text)) decoys.push(text)
+  const options = [piece.text, ...decoys.slice(0, want)]
+  for (let i = options.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [options[i], options[j]] = [options[j], options[i]] }
+  return options
+}
+// Score the build run: every word picked, in order (wrong picks included). Server and game use the same rule.
+export function scorePieces(levelId, mode, picks) {
+  const level = LEVELS.find(item => item.id === levelId), config = MODES[mode]
+  if (!level || !config || mode === 'endless' || !Array.isArray(picks) || picks.length > 400) return null
+  const expected = level.steps.flatMap(step => piecesOf(step.cmd).map(piece => piece.text))
+  let at = 0, misses = 0, streak = 0, bonus = 0
+  for (const pick of picks) {
+    if (typeof pick !== 'string' || pick.length > 80 || at >= expected.length) return null
+    if (pick === expected[at]) { at++; streak++; bonus += Math.round(config.points / 10) + Math.min(streak, 10) * (config.points ? 2 : 0) }
+    else { misses++; streak = 0 }
+  }
+  if (at < expected.length) return null
+  if (config.points && !misses) bonus += config.points
+  return { bonus: config.points ? bonus : 0, misses, pieces: expected.length }
 }
