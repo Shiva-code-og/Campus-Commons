@@ -180,12 +180,14 @@ export async function startRush({ root, api, notify, session }) {
   if (!MODES[game.mode] || game.mode === 'endless') game.mode = 'easy'
   const unlocked = index => index === 0 || Boolean(progress.levels?.[LEVELS[index - 1].id])
 
-  const wallSpeed = () => {
-    const c = MODES[game.runMode]
-    if (game.runMode === 'training') return game.wallState === 'approach' && game.trainingGo ? 9 : 10
-    const time = c.ramp ? Math.max(7, c.wallTime - game.wallsCleared * .1) : c.wallTime
-    return SPAWN / time
+  // One running pace for the whole level: the build run and the walls use the same speed. Walls stand still on
+  // the bridge and the runner runs at them; each wall appears far enough away (pace × reading time) to read it.
+  const runSpeed = () => {
+    const mode = game.runMode === 'endless' ? 'medium' : game.runMode
+    const base = BUILD[mode]?.speed || 9
+    return game.runMode === 'endless' ? Math.min(base + 5, base + game.wallsCleared * .1) : base
   }
+  const wallSpeed = () => runSpeed()
   const lockDistance = () => Math.max(2.6, wallSpeed() * .55)
 
   // ---------------------------------------------------------------------------------------------------------
@@ -544,13 +546,14 @@ export async function startRush({ root, api, notify, session }) {
       }).join('')}</ol>`
   }
   function clearWall() { game.wall?.dispose(); game.wall = null; game.wallState = 'none' }
-  function spawnWall(distance = SPAWN) {
+  function spawnWall(distance = Math.max(SPAWN, runSpeed() * MODES[game.runMode].wallTime)) {
     const { run } = game
     const options = optionsFor(run.step, game.runMode, randomFor('wall', run.level.id, run.stepIndex))
     game.correct = options.map(line => judge(run.state, run.step, line).ok)
     clearWall()
     game.wall = createWall(scene, options, textures, { lock: lockDistance() })
-    game.wall.z = game.runMode === 'training' ? -26 : -distance
+    game.spawnDist = game.runMode === 'training' ? 26 : distance
+    game.wall.z = -game.spawnDist
     game.wallState = 'approach'
     game.trainingGo = false
     game.locked = false
@@ -938,7 +941,7 @@ export async function startRush({ root, api, notify, session }) {
       const moving = ['approach', 'passing', 'blocked'].includes(game.wallState)
       if (moving) {
         wall.z += speed * dt
-        floor = Math.min(6.5, speed * .55 + 1.2)
+        floor = speed
       }
       if (game.wallState === 'approach' && game.runMode === 'training' && !game.trainingGo && wall.z >= -10.5) {
         game.wallState = 'waiting'; $('gr-go').hidden = false
@@ -946,13 +949,13 @@ export async function startRush({ root, api, notify, session }) {
       if (game.wallState === 'approach' && wall.z + .5 >= -lockDistance()) resolve()
       if (game.wallState === 'blocked' && wall.z + .5 >= -.45) { wall.z = -.95; bump() }
       if (game.wallState === 'passing' && wall.z > 16) afterPass()
-      if (game.wallState === 'sinking' && wall.sunk) { clearWall(); spawnWall(SPAWN * .75) }
+      if (game.wallState === 'sinking' && wall.sunk) { clearWall(); spawnWall(Math.max(SPAWN, (game.spawnDist || SPAWN) * .6)) }
       wall?.update(dt)
       const distance = game.wall ? Math.max(0, -(game.wall.z + .5)) : SPAWN
-      sound.rumble(game.wall && game.wallState !== 'sinking' ? Math.max(0, 1 - distance / SPAWN) ** 2 : 0)
+      sound.rumble(game.wall && game.wallState !== 'sinking' ? Math.max(0, 1 - distance / Math.min(60, game.spawnDist || SPAWN)) ** 2 : 0)
     } else if (playing && !game.wall) {
       game.gap -= dt
-      floor = 4
+      floor = runSpeed()
       if (game.gap <= 0 && !game.run.stats.done) spawnWall()
       sound.rumble(0)
     }

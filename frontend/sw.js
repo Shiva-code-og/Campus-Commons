@@ -2,7 +2,7 @@
 const BUILD = '__BUILD__'
 const CACHE = 'campus-shell-' + BUILD
 const SHELL = ['/', '/styles.css', '/client.js', '/collaboration-client.js', '/opportunities-client.js', '/growth-client.js',
-  '/campuses-client.js', '/pilot-client.js', '/git-lab-client.js', '/learn-client.js', '/git-view.js', '/git-words.js', '/icons.js', '/rush-client.js', '/motion.js', '/favicon.svg', '/manifest.webmanifest', '/vendor/gsap.js',
+  '/campuses-client.js', '/pilot-client.js', '/git-lab-client.js', '/learn-client.js', '/git-view.js', '/git-words.js', '/icons.js', '/rush-client.js', '/landing.js', '/motion.js', '/favicon.svg', '/manifest.webmanifest', '/vendor/gsap.js',
   '/vendor/socket.io.js', '/vendor/inter-latin.woff2', '/vendor/manrope-latin.woff2', '/icons/icon-192.png']
 
 self.addEventListener('install', event => {
