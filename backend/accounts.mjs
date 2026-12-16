@@ -100,7 +100,7 @@ function verifyPage(email, message = '', status = 200) {
 }
 
 // options.mailer(email, code) enables email verification for password accounts (e.g. via Brevo). Without it,
-// password accounts work as before; Google accounts are always verified because Google confirmed the address.
+// password accounts work but stay unverified; Google accounts are always verified because Google confirmed the address.
 export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = null, mailer = null } = {}) {
   const query = (sql, ...args) => db.prepare(sql).bind(...args)
   let hashing = 0
@@ -181,7 +181,22 @@ export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = 
         ON CONFLICT(email) DO NOTHING`, id, email, 'google$' + random(), digest(random()), version).run()
       account = await query('SELECT id, version FROM accounts WHERE email=?', email).first()
     }
-    await query('UPDATE accounts SET email_verified_at=now() WHERE id=? AND email_verified_at IS NULL', account.id).run()
+    // Nobody has proved this email until now, so the existing password may belong to someone who signed up with
+    // another person's address. Google proves the owner: replace the password and recovery code, and end old sessions.
+    const recovery = random()
+    const claimed = await query(`UPDATE accounts SET email_verified_at=now(), password=?, recovery_hash=?, version=?
+      WHERE id=? AND email_verified_at IS NULL RETURNING version`, 'google$' + random(), digest(recovery), randomUUID(), account.id).first()
+    if (claimed) {
+      await query('DELETE FROM account_sessions WHERE account=?', account.id).run()
+      await query('DELETE FROM email_codes WHERE account=?', account.id).run()
+      evictStudent(account.id)
+      const response = page('Your Google account is linked', `<p>An account with this email already existed. Its old password no longer works, so only you can get in. From now on, use “Continue with Google”.</p>
+        <p>To set a new password later, choose “Forgot password?” and use this recovery code. It won’t be shown again.</p>
+        <p class="recovery-code"><strong>${html(recovery)}</strong></p><a class="button primary account-submit" href="/">Continue</a>`)
+      response.headers.append('Set-Cookie', cookie(await session(account.id, claimed.version)))
+      response.headers.append('Set-Cookie', `${verifierCookie}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax`)
+      return response
+    }
     const token = await session(account.id, account.version)
     const headers = new Headers({ Location: '/', 'Cache-Control': 'no-store' })
     headers.append('Set-Cookie', cookie(token))
@@ -287,8 +302,8 @@ export function accounts(db, { signupOpen = true, publicOrigin = '', supabase = 
       if (action === 'sign-up') {
         const id = randomUUID()
         const hash = await makeHash(password)
-        const saved = await query(`INSERT INTO accounts (id,email,password,recovery_hash,version,email_verified_at) VALUES (?,?,?,?,?,CASE WHEN ?::boolean THEN NULL ELSE now() END)
-          ON CONFLICT(email) DO NOTHING`, id, email, hash, digest(nextRecovery), version, Boolean(mailer)).run()
+        const saved = await query(`INSERT INTO accounts (id,email,password,recovery_hash,version,email_verified_at) VALUES (?,?,?,?,?,NULL)
+          ON CONFLICT(email) DO NOTHING`, id, email, hash, digest(nextRecovery), version).run()
         if (!saved.meta.changes) return retry('An account with that email already exists. Sign in or recover it.', 409)
         if (mailer) return await sendCode(id, email)
         return recoveryPage(nextRecovery, await session(id, version))

@@ -73,3 +73,43 @@ test('Google sign-in respects paused sign-ups and is hidden when Supabase is not
     assert.doesNotMatch(await (await off.handle(new Request('https://b.example/account/sign-in'), 'sign-in', '1.1.1.1')).text(), /Continue with Google/)
   } finally { await DB.close() }
 })
+
+test('Google sign-in locks out whoever registered the email first without proving it', async context => {
+  const DB = await testDatabase()
+  const origin = 'https://app.example'
+  const cred = { email: 'victim@example.org', password: 'attacker password' }
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ user: { email: cred.email, email_confirmed_at: '2026-01-01' } }))
+  const sessionOf = response => response.headers.getSetCookie().find(value => value.startsWith('__Host-campus_session='))
+  try {
+    for (const mailer of [null, async () => {}]) {
+      await DB.prepare('DELETE FROM account_sessions').bind().run()
+      await DB.prepare('DELETE FROM email_codes').bind().run()
+      await DB.prepare('DELETE FROM accounts').bind().run()
+      const auth = accounts(DB, { publicOrigin: origin, supabase: { url: 'https://proj.supabase.co', key: 'k' }, mailer })
+      const post = (action, fields) => auth.handle(new Request(`${origin}/account/${action}`, { method: 'POST', duplex: 'half',
+        headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() }), action, '1.1.1.1')
+      const google = () => auth.handle(new Request(origin + '/account/google/callback?code=abcdefgh123', { headers: { cookie: '__Host-campus_oauth=' + 'a'.repeat(43) } }), 'google/callback', '2.2.2.2')
+      const signup = await post('sign-up', cred)
+      const attacker = sessionOf(signup)
+      const oldRecovery = /recovery-code"><strong>([^<]+)/.exec(await signup.text())?.[1]
+      if (!mailer) assert.ok(await auth.identity(attacker))
+
+      const linked = await google()
+      assert.equal(linked.status, 200)
+      const victim = await auth.identity(sessionOf(linked))
+      assert.ok(victim)
+      assert.equal(await auth.identity(attacker), null, 'the first session is ended')
+      assert.equal((await post('sign-in', cred)).status, 401, 'the first password stops working')
+      if (oldRecovery) assert.equal((await post('recover', { ...cred, recovery: oldRecovery })).status, 401, 'the first recovery code stops working')
+
+      // The owner can set a password with the new code, and Google then signs in without changing it.
+      const recovery = /recovery-code"><strong>([^<]+)/.exec(await linked.text())[1]
+      const own = { email: cred.email, password: 'the real owner password' }
+      assert.equal((await post('recover', { ...own, recovery })).status, 200)
+      const again = await google()
+      assert.equal(again.status, 303)
+      assert.equal(await auth.identity(sessionOf(again)), victim)
+      assert.equal((await post('sign-in', own)).status, 303)
+    }
+  } finally { await DB.close() }
+})

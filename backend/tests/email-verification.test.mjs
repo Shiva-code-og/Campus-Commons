@@ -47,11 +47,11 @@ test('password sign-ups verify their email with a 6-digit code before getting a 
     const code = inbox.at(-1).code
     assert.match(await (await post('verify', { email: 'guess@example.org', code })).text(), /expired/)
 
-    // Without a mailer, sign-up works as before and accounts count as verified.
+    // Without a mailer, sign-up works at once, but the email is not marked verified because nobody proved it.
     const plain = accounts(DB)
     const direct = await plain.handle(new Request(`${origin}/account/sign-up`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
       body: 'email=plain%40example.org&password=correct+horse+battery', duplex: 'half' }), 'sign-up', '8.8.8.8')
     assert.match(direct.headers.get('set-cookie'), /__Host-campus_session=/)
-    assert.ok((await DB.prepare('SELECT email_verified_at FROM accounts WHERE email=?').bind('plain@example.org').first()).email_verified_at)
+    assert.equal((await DB.prepare('SELECT email_verified_at FROM accounts WHERE email=?').bind('plain@example.org').first()).email_verified_at, null)
   } finally { await DB.close() }
 })

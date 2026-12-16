@@ -90,7 +90,7 @@ const contentTypes = new Map([
   ['/landing/rush-build.webp', 'image/webp'], ['/landing/rush-wall.webp', 'image/webp'], ['/landing/og.jpg', 'image/jpeg'],
   ['/rush/assets/runner.glb', 'model/gltf-binary'], ['/rush/assets/props.glb', 'model/gltf-binary'],
   ['/vendor/manrope-latin.woff2', 'font/woff2'],
-  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'git-lab-client.js', 'learn-client.js', 'git-view.js', 'git-words.js', 'icons.js', 'rush-client.js', 'rush/rush.js', 'rush/levels.js', 'landing.js', 'motion.js', 'vendor/gsap.js', 'vendor/socket.io.js'].map(file => ['/' + file, 'text/javascript']),
+  ...['client.js', 'collaboration-client.js', 'opportunities-client.js', 'growth-client.js', 'pilot-client.js', 'campuses-client.js', 'git-lab-client.js', 'learn-client.js', 'git-view.js', 'git-words.js', 'icons.js', 'rush-client.js', 'rush/rush.js', 'rush/levels.js', 'landing.js', 'motion.js', 'resume.js', 'vendor/pdf.js', 'vendor/pdf.worker.js', 'vendor/gsap.js', 'vendor/socket.io.js'].map(file => ['/' + file, 'text/javascript']),
 ])
 const staticAssets = new Map()
 for (const [path, type] of serveFrontend ? contentTypes : []) {
@@ -177,8 +177,9 @@ async function handle(req) {
       personalDrafts.clear()
       realtime.disconnectSession(fingerprint)
     }
-    if (url.pathname === '/account/recover' && req.method === 'POST' && response.status === 200) {
-      const recovered = await account.identity(response.headers.get('set-cookie'))
+    // A password reset, or Google taking over an unverified account (it answers 200 only then), ends everything older.
+    if ((url.pathname === '/account/recover' && req.method === 'POST' || url.pathname === '/account/google/callback') && response.status === 200) {
+      const recovered = await account.identity(response.headers.getSetCookie().find(value => value.startsWith('__Host-campus_session=')))
       if (recovered) {
         aiSettings.clearStudent(recovered)
         drafts.clearStudent(recovered)
