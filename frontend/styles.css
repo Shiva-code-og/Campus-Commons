@@ -2101,3 +2101,5 @@ body.workspace { font-size: .94rem; line-height: 1.5; }
 .starter-tile .build-tile-footer button { margin-left: auto; }
 .narrow > .heading h1, .profile-edit > .heading h1 { font-size: clamp(1.6rem, 4vw, 2.1rem); line-height: 1.2; }
 #skip-profile { flex: none; white-space: nowrap; }
+/* Calendar days are buttons: keep them small squares, not the size of normal app buttons. */
+.workspace .profile-day { min-height: 0; padding: 0; border-radius: 3px; }
