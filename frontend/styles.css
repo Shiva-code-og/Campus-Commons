@@ -2085,3 +2085,19 @@ body.workspace { font-size: .94rem; line-height: 1.5; }
 .gr-daily-top3 i { font-style: normal; font-weight: 800; color: #ffb347; }
 .gr-daily-top3 em { font-style: normal; font-weight: 700; }
 .gr-daily-result { margin: 0; padding: 10px 14px; border-radius: 12px; background: #ff7a4522; border: 1px solid #ff7a4577; color: #ffe2bf; text-align: center; font-size: 1rem; }
+
+/* Resume drop area on the profile form, and ready-made project ideas. */
+.resume-drop { display: grid; justify-items: center; gap: 4px; margin: 14px 0 18px; padding: 20px; text-align: center; cursor: pointer; border: 2px dashed var(--accent-line); border-radius: 12px; background: var(--accent-soft); transition: border-color .15s, background .15s; }
+.resume-drop:hover, .resume-drop.is-over, .resume-drop:focus-within { border-color: var(--accent); }
+.resume-drop.is-over { background: var(--surface); }
+.resume-drop .muted { font-size: .86rem; font-weight: 400; }
+#resume-status { color: var(--accent); font-size: .9rem; }
+#resume-status:empty { display: none; }
+.starter-projects { margin-top: 32px; }
+.starter-projects > h2 { margin: 0 0 4px; font-size: 1.2rem; }
+.starter-projects > .muted { margin: 0 0 14px; }
+.starter-tile h3 { margin: 8px 0 0; font-size: 1.05rem; }
+.starter-tile .stack { align-content: start; gap: 10px; font-size: .9rem; }
+.starter-tile .build-tile-footer button { margin-left: auto; }
+.narrow > .heading h1, .profile-edit > .heading h1 { font-size: clamp(1.6rem, 4vw, 2.1rem); line-height: 1.2; }
+#skip-profile { flex: none; white-space: nowrap; }

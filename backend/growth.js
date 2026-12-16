@@ -11,7 +11,8 @@ const topics = {
 }
 const words = text => [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [])]
   .filter(word => !/^(who|what|where|when|can|how|is|are|the|and|with|our|for|from|about|someone|find|me|has|any|this|that|in|on|of|to|my|do|have|learn)$/.test(word)).slice(0,24)
-const campus = (a,b) => `lower(trim(${a}.college))=lower(trim(${b}.college))`
+// Students who skipped their profile have no college yet, and two blanks are not the same campus.
+const campus = (a,b) => `(trim(${a}.college)<>'' AND lower(trim(${a}.college))=lower(trim(${b}.college)))`
 const unblocked = (a,b) => `NOT EXISTS(SELECT 1 FROM growth_blocks x WHERE (x.student=${a} AND x.blocked=${b}) OR (x.student=${b} AND x.blocked=${a}))`
 const week = "to_char(now() - interval '7 days','YYYY-MM-DD HH24:MI:SS')"
 const strings = value => Array.isArray(value) ? value.filter(x=>typeof x==='string').slice(0,8).map(x=>x.slice(0,400)) : []

@@ -400,6 +400,9 @@ function editProfile(existing) {
   let step = 0
   let picture
   let coverPicture
+  let review = Boolean(existing) // every question on one page: when editing, or after a resume filled the form
+  let resumeNote = ''
+  const fromResume = {}
   function saveStep(form) {
     for (const [key, value] of form) {
       if (key === 'photo') { if (value.size) picture = value }
@@ -411,27 +414,64 @@ function editProfile(existing) {
   }
   function render() {
     const [title, current] = steps[step]
-    const last = existing || step === steps.length - 1
-    show(`<section class="panel ${existing ? 'profile-edit' : 'narrow'}"><div class="heading"><h1>${existing ? 'Edit profile' : 'Create your profile'}</h1>
-      ${existing ? '<a class="button" href="/?page=profile">Cancel</a>' : ''}</div>
-      ${existing ? '' : `<p class="muted">Step ${step + 1} of 4</p><progress value="${step + 1}" max="4" aria-label="Profile setup progress"></progress><h2>${title}</h2>`}
+    const last = review || step === steps.length - 1
+    show(`<section class="panel ${review ? 'profile-edit' : 'narrow'}"><div class="heading"><h1>${existing ? 'Edit profile' : 'Create your profile'}</h1>
+      ${existing ? '<a class="button" href="/?page=profile">Cancel</a>' : '<button type="button" id="skip-profile">Skip for now</button>'}</div>
+      <label class="resume-drop" id="resume-drop"><input type="file" id="resume-file" class="sr-only" accept=".pdf,.docx,.txt">
+        <b>Drop your resume here, or click to choose it</b><span class="muted">We fill in the form for you. PDF, Word (.docx) or text. The file is read on your device and is not uploaded.</span>
+        <span id="resume-status" role="status">${safe(resumeNote)}</span></label>
+      ${review ? '' : `<p class="muted">Step ${step + 1} of 4</p><progress value="${step + 1}" max="4" aria-label="Profile setup progress"></progress><h2>${title}</h2>`}
       <p class="muted">Profile details are visible to signed-in members. Your sign-in email stays private.</p>
-      <form id="profile-form">${existing ? steps.map(([heading, group]) => `<fieldset class="profile-edit-group"><legend>${heading}</legend>
+      <form id="profile-form">${review ? steps.map(([heading, group]) => `<fieldset class="profile-edit-group"><legend>${heading}</legend>
         <div class="form-grid">${group.map(item => field(item, draft)).join('')}</div></fieldset>`).join('') :
         `<div class="form-grid">${current.map(item => field(item, draft)).join('')}</div>`}
-        <div class="actions">${step ? '<button type="button" id="back">Back</button>' : ''}
+        <div class="actions">${step && !review ? '<button type="button" id="back">Back</button>' : ''}
           <button class="primary">${last ? 'Save profile' : 'Continue'}</button></div><p class="error" role="alert"></p>
       </form></section>`)
     const form = document.querySelector('#profile-form')
     document.querySelector('#back')?.addEventListener('click', () => { saveStep(new FormData(form)); step--; render() })
+    async function save(skip) {
+      if (picture) { draft.photo = await upload(picture); picture = undefined }
+      if (coverPicture) { draft.cover = await uploadCover(coverPicture); coverPicture = undefined }
+      await api('profile', 'PUT', { ...draft, skip })
+      location.assign(existing ? '/?page=profile' : '/')
+    }
     submit(form, async data => {
       saveStep(data)
       if (!last) { step++; render(); return }
-      if (picture) { draft.photo = await upload(picture); picture = undefined }
-      if (coverPicture) { draft.cover = await uploadCover(coverPicture); coverPicture = undefined }
-      await api('profile', 'PUT', draft)
-      location.assign(existing ? '/?page=profile' : '/?page=pilot')
+      await save(false)
     })
+    document.querySelector('#skip-profile')?.addEventListener('click', async event => {
+      event.target.disabled = true
+      saveStep(new FormData(form))
+      // Skipping must always work, so an unfinished link is left out instead of blocking it.
+      for (const key of ['github', 'linkedin', 'portfolio']) if (!/^https:\/\/[^\s/]+\./.test(draft[key] || '')) draft[key] = ''
+      try { await save(true) }
+      catch (problem) { form.querySelector('.error').textContent = problem.message; event.target.disabled = false }
+    })
+    const drop = document.querySelector('#resume-drop')
+    async function fillFrom(file) {
+      if (!file) return
+      const note = document.querySelector('#resume-status')
+      note.textContent = 'Reading your resume…'
+      try {
+        const { readResume } = await import('/resume.js')
+        const found = await readResume(file)
+        saveStep(new FormData(form))
+        // Fill blanks (and answers from an earlier resume), but never replace what the student typed.
+        const filled = Object.entries(found).filter(([key, value]) => value && (!draft[key] || draft[key] === fromResume[key] || key === 'name' && draft.name === 'New student'))
+        for (const [key, value] of filled) draft[key] = fromResume[key] = value
+        const labels = Object.fromEntries(steps.flatMap(([, group]) => group).map(([key, label]) => [key, label]))
+        resumeNote = filled.length ? `Filled in: ${filled.map(([key]) => labels[key]).join(', ')}. Check everything below, then save.`
+          : existing ? 'Your profile already has everything we found in this resume.' : 'We could not find details in this resume. Please fill in the form yourself.'
+        if (filled.length) review = true
+        render()
+      } catch (problem) { note.textContent = problem.message }
+    }
+    document.querySelector('#resume-file').addEventListener('change', event => fillFrom(event.target.files[0]))
+    for (const type of ['dragenter', 'dragover']) drop.addEventListener(type, event => { event.preventDefault(); drop.classList.add('is-over') })
+    drop.addEventListener('dragleave', event => { if (!drop.contains(event.relatedTarget)) drop.classList.remove('is-over') })
+    drop.addEventListener('drop', event => { event.preventDefault(); drop.classList.remove('is-over'); fillFrom(event.dataTransfer.files[0]) })
   }
   render()
 }
@@ -532,7 +572,7 @@ async function feed() {
       <p class="muted">${saved ? 'Revisit the posts you bookmarked.' : 'See what students are building and join the conversation.'}</p></div>
       ${saved ? '' : '<button class="primary" data-action="compose"><span aria-hidden="true">＋</span> Create post</button>'}</div>
       ${!saved && !current && !offset && localStorage.getItem('start-here') !== 'hidden' ? `<section class="start-here" aria-label="Start here"><header><b>👋 Start here</b><button type="button" class="start-hide" aria-label="Hide this">✕</button></header>
-        <ol>${[[Boolean(session.profile?.bio), '/?page=edit', 'Add a short bio and your skills'],
+        <ol>${[[Boolean(session.profile?.bio && session.profile.college), '/?page=edit', session.profile?.college ? 'Add a short bio and your skills' : 'Finish your profile so students can find you'],
           [false, '/?page=people', 'Find students from your college'], [false, '/?page=hackathons', 'Join a hackathon or project team'], [false, '/?page=git-lab', 'Learn Git in 2 minutes']]
           .map(([ok, link, text]) => `<li class="${ok ? 'is-done' : ''}"><a href="${link}">${ok ? '✓ ' : ''}${text}</a></li>`).join('')}</ol></section>` : ''}
       <nav class="sidebar" aria-label="Post categories">
@@ -540,7 +580,7 @@ async function feed() {
       </nav>
       ${posts.length ? posts.map(post => `<article class="post"><div class="post-head">${avatar(post)}<div>
         <a href="/?page=profile&id=${part(post.author)}"><strong>${safe(post.name)}</strong></a>
-        <p class="meta">${safe(post.college)} · <time datetime="${safe(post.created.replace(' ', 'T'))}Z" title="${safe(new Date(post.created.replace(' ', 'T') + 'Z').toLocaleString())}">${safe(timeAgo(post.created))}</time></p></div><span class="badge">${safe(post.category)}</span></div>
+        <p class="meta">${post.college ? safe(post.college) + ' · ' : ''}<time datetime="${safe(post.created.replace(' ', 'T'))}Z" title="${safe(new Date(post.created.replace(' ', 'T') + 'Z').toLocaleString())}">${safe(timeAgo(post.created))}</time></p></div><span class="badge">${safe(post.category)}</span></div>
         ${post.campus_name ? `<p><span class="badge">${safe(post.campus_name)} · Campus only</span></p>` : ''}
         <p class="post-body">${safe(post.body)}</p>
         ${post.edited_at ? '<p class="meta post-edited">Edited</p>' : ''}
@@ -1031,7 +1071,7 @@ try {
     }
     else if (['hackathons','projects','workspaces','team','messages','matching','notifications'].includes(page)) {
       const { collaboration } = await import('/collaboration-client.js')
-      await collaboration({ app, params, page, show, api, safe, part, submit, openDialog, modal, notify, realtime, me: session.profile?.id, pushControls })
+      await collaboration({ app, params, page, show, api, safe, part, submit, openDialog, modal, notify, realtime, me: session.profile?.id, operator: session.platformOperator, pushControls })
     }
     else await feed()
     if (session.profile && Object.hasOwn(navIcons, page)) {

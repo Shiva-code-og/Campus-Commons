@@ -63,26 +63,7 @@ export async function campuses({app,params,show,api,safe,part,submit,openDialog,
     })
     return
   }
-  const {institutions,platformAdmin}=await api('campuses')
-  heading('Campuses','Join a verified institution or request to add one.',
-    `<div><button id="new-campus" class="primary">Request an institution</button></div>
-    ${institutions.map(item=>`<article class="panel stack"><div><h2>${safe(item.name)}</h2><p>${safe(item.domain)} · ${safe(item.state)}
-    ${item.membership?' · Membership '+safe(item.membership):''}</p></div><div class="actions">
-    ${item.membership==='verified'?link(route(item.id),'Open campus')+`<button data-visibility="${safe(item.id)}" data-show="${!item.discoverable}">${item.discoverable?'Hide from intercollege directory':'Show in intercollege directory'}</button>`:
-      item.state==='approved'&&!item.membership?`<button data-join="${safe(item.id)}">Request membership</button>`:''}
-    ${platformAdmin&&item.state==='pending'?`<button data-review="${safe(item.id)}" data-decision="approved">Approve institution</button>
-      <button data-review="${safe(item.id)}" data-decision="declined">Decline institution</button>`:''}</div></article>`).join('')||'<p>No institutions are listed yet.</p>'}`)
-  clicks('#new-campus',()=>dialog('Request an institution',input('name','Institution name',150)+input('domain','Institutional email domain',253),
-    'Send request',fields=>api('campuses','POST',fields)))
-  clicks('[data-join]',control=>dialog('Request campus membership','<label>Role<select name="role"><option value="student">Student</option><option value="faculty">Faculty</option></select></label>',
-    'Request membership',fields=>api(apiPath(control.dataset.join,'join'),'POST',fields)))
-  clicks('[data-visibility]',async control=>{
-    await api(apiPath(control.dataset.visibility,'visibility'),'PUT',{discoverable:control.dataset.show==='true'});location.reload()
-  })
-  clicks('[data-review]',control=>{
-    const decision=control.dataset.decision
-    dialog('Institution review',decision==='approved'?input('administrator','Independently verified administrator account ID',100)+
-      checked('I independently verified the institution and its designated administrator.'):'<p>Decline this institution request?</p>',
-    'Confirm decision',fields=>api(apiPath(control.dataset.review,'verify-institution'),'PUT',{...fields,decision,verified:fields.verified==='on'}))
-  })
+  // Campus onboarding (requests, membership, approval) is paused: the API still has it, the page only names the first campus.
+  show(`<section class="hero"><h1>Campuses</h1><p>The colleges on Campus Commons.</p></section>
+    <article class="panel"><h2>NxtWave Innovation of Advanced Technologies</h2></article>`)
 }

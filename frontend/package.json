@@ -9,6 +9,7 @@
     "@fontsource-variable/inter": "5.3.1",
     "@fontsource-variable/manrope": "5.3.2",
     "gsap": "3.15.1",
+    "pdfjs-dist": "6.5.438",
     "socket.io-client": "4.8.3",
     "three": "0.187.0"
   },

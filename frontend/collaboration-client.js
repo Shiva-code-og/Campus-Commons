@@ -2,7 +2,7 @@ let activeView
 let navigationInstalled = false
 
 export async function collaboration(context) {
-  const { app, params, page, show, safe, part, submit, openDialog, modal, notify, realtime, me, pushControls } = context
+  const { app, params, page, show, safe, part, submit, openDialog, modal, notify, realtime, me, operator, pushControls } = context
   activeView?.abort()
   const controller = new AbortController()
   activeView = controller
@@ -264,7 +264,8 @@ export async function collaboration(context) {
       ${link(teamURL(team.id), 'View team')}</div>
       <p class="preserve">${safe(team.description)}</p>${team.roles ? `<p class="muted">Recruiting for ${safe(team.roles)}</p>` : ''}</article>`).join('') : empty('There are no teams here yet.')
   }
-  function listing(team) {
+  // starter: a ready-made project idea that fills in the form for a new team.
+  function listing(team, starter) {
     const workspace = team?.private_workspace || page === 'workspaces'
     const visibility = team ? '' : `<div><p class="scheduler-label" id="team-visibility">Who can join?</p>
       <div class="visibility-options" role="radiogroup" aria-labelledby="team-visibility">
@@ -273,11 +274,11 @@ export async function collaboration(context) {
         <label class="visibility-option"><input type="radio" name="visibility" value="private" ${workspace ? 'checked' : ''}>
           <span><b>🔒 Private</b><small>Hidden from others. People join only when you invite them. Gets channels, files and meetings.</small></span></label>
       </div></div>`
-    dialog(team ? 'Edit workspace' : 'Create a team or workspace',
-      (team ? '' : visibility + text('title', 'Name', 120, true) +
-        '<label>Maximum team size<input name="capacity" type="number" min="2" max="25" value="4" required></label>') +
-      area('description', 'Project or problem statement', 1800, true, team?.description) +
-      text('roles', 'Roles you are recruiting for', 350, false, team?.roles) +
+    dialog(team ? 'Edit workspace' : starter ? 'Start this project' : 'Create a team or workspace',
+      (team ? '' : visibility + text('title', 'Name', 120, true, starter?.title) +
+        `<label>Maximum team size<input name="capacity" type="number" min="2" max="25" value="${starter?.capacity || 4}" required></label>`) +
+      area('description', 'Project or problem statement', 1800, true, (team || starter)?.description) +
+      text('roles', 'Roles you are recruiting for', 350, false, (team || starter)?.roles) +
       text('repository', 'Repository HTTPS link', 500, false, team?.repository) +
       (team ? (team.private_workspace ? text('meetingUrl', 'External meeting URL (optional)', 500, false, team?.meeting_url) : '')
         : `<div data-private-only ${workspace ? '' : 'hidden'}>${text('meetingUrl', 'External meeting URL (optional)', 500, false, '')}</div>`),
@@ -286,7 +287,7 @@ export async function collaboration(context) {
         const isPrivate = team ? team.private_workspace : fields.visibility === 'private'
         const { visibility: _, ...rest } = fields
         const result = await api(team ? 'teams/' + part(team.id) : 'teams', team ? 'PUT' : 'POST', {
-          ...rest, hackathon: page === 'hackathons' ? id : undefined, privateWorkspace: isPrivate,
+          ...rest, hackathon: page === 'hackathons' ? id : undefined, privateWorkspace: isPrivate, starter: starter?.id,
         })
         if (team) reload()
         else location.assign(teamURL(result.id))
@@ -357,7 +358,7 @@ export async function collaboration(context) {
   if (page === 'workspaces' || page === 'projects') {
     const workspace = page === 'workspaces'
     const label = workspace ? 'Workspaces' : 'Projects'
-    const [{ teams }, { invitations }] = await Promise.all([api(workspace ? 'teams?workspace=1' : 'teams'), api('invitations')])
+    const [{ teams, starters = [] }, { invitations }] = await Promise.all([api(workspace ? 'teams?workspace=1' : 'teams'), api('invitations')])
     const visibleTeams = teams.filter(team => workspace || !team.hackathon)
     const pending = invitations.filter(item => Boolean(item.private_workspace) === workspace)
     show(`<div class="build-directory"><header class="section-intro heading"><div><h1>${label}</h1>
@@ -376,8 +377,21 @@ export async function collaboration(context) {
         `<section class="panel build-empty"><span class="build-tile-icon">${icon(workspace ? 'grid' : 'projects')}</span>
           <h2>${workspace ? 'No workspaces yet' : 'No project teams yet'}</h2><p class="muted">
           ${workspace ? 'Create a workspace to invite members, chat, and organize tasks.' : 'Create a team to share your project and give students a way to join.'}</p></section>`}
+      ${starters.length ? `<section class="starter-projects" aria-labelledby="starter-heading"><h2 id="starter-heading">Project ideas to start with</h2>
+        <p class="muted">No idea yet? Pick one, start a team, and other students can ask to join. The first tasks are added for you.</p>
+        <div class="workspace-directory">${starters.map(item => {
+          const open = visibleTeams.filter(team => team.starter === item.id && team.member_count < team.capacity)
+          return `<article class="panel build-tile starter-tile"><div><span class="badge">${safe(item.level)}</span><h3>${safe(item.title)}</h3></div>
+            <div class="stack"><p>${safe(item.description)}</p>
+              <div class="chips">${item.skills.map(skill => `<span class="badge">${safe(skill)}</span>`).join('')}</div>
+              ${open.length ? `<p class="muted">Teams looking for members: ${open.slice(0, 3).map(team => `<a href="${teamURL(team.id)}">${safe(team.title)} (${team.member_count}/${team.capacity})</a>`).join(', ')}</p>` : ''}</div>
+            <div class="build-tile-footer"><span class="muted">Team of ${item.capacity}</span><button type="button" data-starter="${safe(item.id)}" aria-label="Start a team: ${safe(item.title)}">Start a team</button></div></article>`
+        }).join('')}</div></section>` : ''}
     </div>`)
     app.querySelector('#new-team').addEventListener('click', () => listing())
+    for (const control of app.querySelectorAll('[data-starter]')) {
+      control.addEventListener('click', () => listing(null, starters.find(item => item.id === control.dataset.starter)))
+    }
     return
   }
   if (page === 'hackathons') {
@@ -389,11 +403,11 @@ export async function collaboration(context) {
     const event = events.hackathons.find(event => event.id === id)
     if (id && !event) throw new Error('Hackathon unavailable.')
     show(`${title(event ? event.title : 'Hackathon hub',
-      event ? event.description : 'Explore student-submitted events and form a team.')}
+      event ? event.description : 'Find an event and form a team. Hackathons are added by the Campus Commons admin.')}
       <div class="stack">
       ${invitations.filter(invite => !invite.private_workspace).map(invite => `<div class="panel heading"><div><h2>Team invitation</h2><p>${safe(invite.title)} · ${safe(invite.role)}</p></div>
         ${link(teamURL(invite.id), 'Review invitation')}</div>`).join('')}
-      <div class="actions">${event ? '<button class="primary" id="new-team">Create a team</button>' : '<button class="primary" id="new-event">Submit a hackathon</button>'}
+      <div class="actions">${event ? '<button class="primary" id="new-team">Create a team</button>' : operator ? '<button class="primary" id="new-event">Add a hackathon</button>' : ''}
       ${event?.url ? `<a class="button" href="${safe(event.url)}" target="_blank" rel="noopener noreferrer">Event website</a>` : ''}
       ${event ? link(url('hackathons'), 'All hackathons') : ''}</div>
       ${event ? teamList(teams) :
@@ -402,7 +416,7 @@ export async function collaboration(context) {
             ${link(url('hackathons', event.id), 'View hackathon')}</div><p class="preserve">${safe(event.description)}</p></article>`).join('') :
           empty('There are no hackathons here yet.')}</div>`)
     app.querySelector('#new-team')?.addEventListener('click', () => listing())
-    app.querySelector('#new-event')?.addEventListener('click', () => dialog('Submit a hackathon',
+    app.querySelector('#new-event')?.addEventListener('click', () => dialog('Add a hackathon',
       text('title', 'Event name', 120, true) + area('description', 'About the event', 1600, true) +
       '<label>Event date<input type="date" name="date" required></label>' + text('url', 'Event HTTPS link', 500),
       'Publish event', async fields => location.assign(url('hackathons', (await api('hackathons', 'POST', fields)).id))))

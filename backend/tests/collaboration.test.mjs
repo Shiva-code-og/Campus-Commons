@@ -67,7 +67,11 @@ test('team admission, task permissions, chat, and matching use actual student re
       assert.deepEqual(fallback.people.map(person => person.id), ['b'])
     } finally { unavailable.mock.restore() }
     await call('matching/b/feedback', 'a', 'POST', { helpful: true })
-    const { id: event } = await call('hackathons', 'a', 'POST', { title: 'Campus Jam', description: 'Build a map', date: '2027-01-10' }, 201)
+    const jam = { title: 'Campus Jam', description: 'Build a map', date: '2027-01-10' }
+    await call('hackathons', 'a', 'POST', jam, 403)
+    await call('hackathons', 'a', 'POST', jam, 403, { PLATFORM_ADMIN_IDS: 'someone-else' })
+    assert.equal((await call('hackathons', 'a')).hackathons.length, 0)
+    const { id: event } = await call('hackathons', 'a', 'POST', jam, 201, { PLATFORM_ADMIN_IDS: 'x, a' })
     const { id } = await call('teams', 'a', 'POST', {
       title: 'Team Map', description: 'Build a student map', roles: 'Designer', capacity: 2, hackathon: event, repository: 'https://example.com/private',
     }, 201)

@@ -103,7 +103,10 @@ export async function api(request, db, env = {}, context) {
     }
     if (resource === 'profile' && method === 'PUT') {
       const input = await body(request, 16000)
-      const data = Object.fromEntries(Object.entries(fields).map(([key, max]) => [key, value(input, key, max, ['name', 'college', 'branch', 'year'].includes(key))]))
+      // "Skip for now" creates a profile from whatever was filled in. It never replaces an existing profile.
+      const skip = input?.skip === true
+      const data = Object.fromEntries(Object.entries(fields).map(([key, max]) => [key, value(input, key, max, !skip && ['name', 'college', 'branch', 'year'].includes(key))]))
+      if (skip) data.name ||= 'New student'
       const { name, college, branch, year, ...details } = data
       for (const key of ['github', 'linkedin', 'portfolio']) details[key] = link(details[key])
       if (details.photo) await checkImage(query, details.photo, user)
@@ -113,7 +116,7 @@ export async function api(request, db, env = {}, context) {
       }
       if (details.cover) await checkImage(query, details.cover, user)
       await query(`INSERT INTO profiles VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET name=excluded.name, college=excluded.college, branch=excluded.branch, year=excluded.year, details=excluded.details`,
+        ON CONFLICT(id) DO ${skip ? 'NOTHING' : 'UPDATE SET name=excluded.name, college=excluded.college, branch=excluded.branch, year=excluded.year, details=excluded.details'}`,
         user, name, college, branch, year, JSON.stringify(details)).run()
       await env.profiles?.invalidate(user)
       if (details.matching === 'yes' && env.MATCHING_SERVICE_URL && env.MATCHING_SERVICE_TOKEN) {
@@ -289,8 +292,8 @@ export async function api(request, db, env = {}, context) {
         if (action) throw new RequestError(404, 'This page is unavailable.')
         return json({ student })
       }
-      // Deleted and suspended accounts never appear in discovery.
-      const where = ['id <> ?', 'NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id=profiles.id AND (a.deleted_at IS NOT NULL OR a.suspended_at IS NOT NULL))']
+      // Deleted and suspended accounts never appear in discovery, nor do students who have not added a college yet.
+      const where = ['id <> ?', "college <> ''", 'NOT EXISTS (SELECT 1 FROM accounts a WHERE a.id=profiles.id AND (a.deleted_at IS NOT NULL OR a.suspended_at IS NOT NULL))']
       const args = [user]
       const escape = text => `%${text.replace(/[!%_]/g, '!$&')}%`
       const filters = [

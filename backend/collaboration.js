@@ -1,3 +1,5 @@
+import { starterProjects } from './starter-projects.js'
+
 export async function collaborationApi({ request, path, user, query, rows, json, value, link, body, RequestError, env }) {
   const [resource, id, action, subAction] = path
   const method = request.method
@@ -58,6 +60,7 @@ export async function collaborationApi({ request, path, user, query, rows, json,
       const plan = input.mode === 'plan'
       const covered = read('covered', 400)
       const college = await first('SELECT college FROM profiles WHERE id=?', user)
+      if (!plan && !college.college.trim()) reject(400, 'Add your college to your profile first, so we can find students near you.')
       const capacity = Number(input.capacity ?? 4)
       const members = Number(input.members ?? 1)
       if (!Number.isInteger(capacity) || !Number.isInteger(members) || capacity < 2 || capacity > 25 || members < 1 || members > capacity) {
@@ -114,6 +117,8 @@ export async function collaborationApi({ request, path, user, query, rows, json,
   if (resource === 'hackathons') {
     if (get) return json({ hackathons: await rows('SELECT * FROM hackathons ORDER BY event_date, title LIMIT 100') })
     if (method === 'POST') {
+      // Only platform admins (PLATFORM_ADMIN_IDS) add hackathons.
+      if (!String(env.PLATFORM_ADMIN_IDS || '').split(',').some(admin => admin.trim() === user)) reject(403, 'Only the Campus Commons admin can add hackathons.')
       const id = crypto.randomUUID()
       const date = read('date', 10, true)
       const parsed = new Date(date + 'T00:00:00Z')
@@ -133,13 +138,14 @@ export async function collaborationApi({ request, path, user, query, rows, json,
       const filters = new URL(request.url).searchParams
       const event = filters.get('event') || ''
       const privateWorkspace = filters.get('workspace') === '1'
-      return json({ teams: await rows(`SELECT t.id,t.title,t.description,t.roles,t.hackathon,t.capacity,t.private_workspace,h.title AS event_title,
+      return json({ teams: await rows(`SELECT t.id,t.title,t.description,t.roles,t.hackathon,t.capacity,t.private_workspace,t.starter,h.title AS event_title,
         (SELECT COUNT(*)::int FROM team_members WHERE team=t.id) AS member_count
         FROM teams t LEFT JOIN hackathons h ON h.id=t.hackathon
         WHERE (?='' OR t.hackathon=?) AND t.private_workspace=?
           AND (NOT t.private_workspace OR EXISTS (
             SELECT 1 FROM team_members m WHERE m.team=t.id AND m.student=?
-          )) ORDER BY t.created DESC, t.id LIMIT 100`, event, event, privateWorkspace, user) })
+          )) ORDER BY t.created DESC, t.id LIMIT 100`, event, event, privateWorkspace, user),
+        starters: event || privateWorkspace ? undefined : starterProjects })
     }
     if (!id && method === 'POST') {
       const id = crypto.randomUUID()
@@ -149,9 +155,17 @@ export async function collaborationApi({ request, path, user, query, rows, json,
       if (event && !await first('SELECT id FROM hackathons WHERE id=?', event)) reject(404, 'Hackathon unavailable.')
       const capacity = Number(input?.capacity)
       if (!Number.isInteger(capacity) || capacity < 2 || capacity > 25) reject(400, 'Choose a capacity from 2 to 25.')
-      await run(`INSERT INTO teams(id,owner,hackathon,title,description,roles,repository,capacity,private_workspace,meeting_url)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`, id, user, event, read('title', 120, true), read('description', 1800, true),
-        read('roles', 350), link(read('repository', 500)), capacity, privateWorkspace, privateWorkspace ? link(read('meetingUrl', 500)) : '')
+      const starterId = read('starter', 60)
+      const starter = starterProjects.find(item => item.id === starterId)
+      if (starterId && (!starter || event)) reject(400, 'Choose a project idea from the list.')
+      // One statement: the team and the idea's first tasks are saved together.
+      await run(`WITH team AS (
+          INSERT INTO teams(id,owner,hackathon,title,description,roles,repository,capacity,private_workspace,meeting_url,starter)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id, owner)
+        INSERT INTO team_tasks(id,team,author,title)
+        SELECT item ->> 'id', team.id, team.owner, item ->> 'title' FROM team, jsonb_array_elements(?::jsonb) AS item`, id, user, event, read('title', 120, true), read('description', 1800, true),
+        read('roles', 350), link(read('repository', 500)), capacity, privateWorkspace, privateWorkspace ? link(read('meetingUrl', 500)) : '', starter?.id ?? null,
+        JSON.stringify((starter?.tasks || []).map(title => ({ id: crypto.randomUUID(), title }))))
       return created(id)
     }
     const team = await first(`SELECT t.*, h.title AS event_title FROM teams t LEFT JOIN hackathons h ON h.id=t.hackathon WHERE t.id=?`, id)
